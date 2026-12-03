@@ -19,7 +19,7 @@ class StoreDocumentRequest extends FormRequest
     {
         return [
             'title' => ['required', 'string', 'max:255'],
-            'comment' => ['required', 'string', 'min:3', 'max:500'],
+            'comment' => ['nullable', 'string', 'min:3', 'max:500'],
             'folder_id' => [
                 'nullable',
                 Rule::exists('folders', 'id')->whereNull('deleted_at'),
@@ -34,7 +34,6 @@ class StoreDocumentRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'comment.required' => 'Indica qué cambió en esta versión.',
             'comment.min' => 'El comentario debe tener al menos :min caracteres.',
             'comment.max' => 'El comentario no puede superar :max caracteres.',
             'file.max' => 'El archivo no puede superar el límite configurado de :max KB.',

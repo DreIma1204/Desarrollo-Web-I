@@ -257,7 +257,7 @@ class DocumentController extends Controller
                     'size_bytes' => $file->getSize(),
                     'storage_path' => $storagePath,
                     'sha256' => $sha256,
-                    'comment' => $data['comment'],
+                    'comment' => $data['comment'] ?? 'Versión inicial',
                     'created_by' => $request->user()->id,
                 ]);
 

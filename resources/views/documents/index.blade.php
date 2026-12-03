@@ -135,11 +135,6 @@
                 @error('file')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
-                <label for="document-comment" class="mt-3 block text-sm font-medium text-slate-700">¿Qué cambió en esta versión? (Obligatorio)</label>
-                <input id="document-comment" name="comment" value="{{ old('comment') }}" required minlength="3" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="Describe brevemente el contenido inicial">
-                @error('comment')
-                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
-                @enderror
                 <button type="submit" class="mt-3 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Subir archivo</button>
             </form>
         </div>
@@ -261,14 +256,14 @@
                                     <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->creator->name }}</td>
                                     <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->created_at->format('d/m/Y H:i') }}</td>
                                     <td class="px-5 py-4">
-                                        <div class="flex flex-wrap justify-end gap-2">
-                                            <a href="{{ route('documents.preview', $document) }}" target="_blank" rel="noopener noreferrer" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Vista previa</a>
-                                            <a href="{{ route('documents.download', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Descargar</a>
-                                            <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Historial / Versiones</a>
+                                        <div class="flex flex-wrap items-center justify-end gap-1.5">
+                                            <a href="{{ route('documents.preview', $document) }}" target="_blank" rel="noopener noreferrer" class="inline-flex rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-brand-800 hover:bg-brand-50">Vista previa</a>
+                                            <a href="{{ route('documents.download', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-brand-800 hover:bg-brand-50">Descargar</a>
+                                            <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Historial / Versiones</a>
                                             @if (auth()->user()->canManageDocuments())
                                                 @if (! $document->isLockedByAnotherUser(auth()->user()))
                                                     <details class="relative">
-                                                        <summary class="cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Organizar</summary>
+                                                        <summary class="cursor-pointer rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Organizar</summary>
                                                         <div class="absolute right-0 z-10 mt-2 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm">
                                                             <form method="POST" action="{{ route('documents.rename', $document) }}" class="space-y-2">
                                                                 @csrf
@@ -293,24 +288,24 @@
                                                     </details>
                                                 @endif
                                                 @if (! $document->isLockedByAnotherUser(auth()->user()))
-                                                    <a href="{{ route('documents.versions.index', $document) }}#upload-version" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Subir nueva versión</a>
+                                                    <a href="{{ route('documents.versions.index', $document) }}#upload-version" class="inline-flex rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Subir nueva versión</a>
                                                 @endif
 
                                                 @if (! $document->hasActiveLock())
                                                     <form method="POST" action="{{ route('documents.lock', $document) }}">
                                                         @csrf
-                                                        <button type="submit" class="rounded-lg border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-50">Bloquear</button>
+                                                        <button type="submit" class="rounded-lg border border-amber-200 px-2.5 py-1 text-xs font-medium text-amber-800 hover:bg-amber-50">Bloquear</button>
                                                     </form>
                                                 @elseif ((int) $document->locked_by === (int) auth()->id() || auth()->user()->isAdministrador())
                                                     <form method="POST" action="{{ route('documents.unlock', $document) }}">
                                                         @csrf
-                                                        <button type="submit" onclick="return confirm('¿Desbloquear este documento?')" class="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Desbloquear</button>
+                                                        <button type="submit" onclick="return confirm('¿Desbloquear este documento?')" class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50">Desbloquear</button>
                                                     </form>
                                                 @endif
                                                 @if (auth()->user()->isAdministrador() || ! $document->isLockedByAnotherUser(auth()->user()))
                                                     <form method="POST" action="{{ route('trash.documents.destroy', $document) }}" onsubmit="return confirm('¿Enviar este documento a la papelera?')">
                                                         @csrf
-                                                        <button type="submit" class="rounded-lg border border-red-200 px-3 py-2 text-xs font-medium text-red-700 hover:bg-red-50">Enviar a papelera</button>
+                                                        <button type="submit" class="rounded-lg border border-red-200 px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50">Enviar a papelera</button>
                                                     </form>
                                                 @endif
                                             @endif

@@ -159,7 +159,7 @@ class DocumentLifecycleTest extends TestCase
         }
     }
 
-    public function test_initial_and_new_versions_require_a_comment_and_save_it(): void
+    public function test_initial_version_comment_is_optional_and_new_version_comment_is_required(): void
     {
         Storage::fake('documents');
         $editor = User::factory()->create(['role' => UserRole::Editor]);
@@ -169,15 +169,16 @@ class DocumentLifecycleTest extends TestCase
                 'title' => 'Manual',
                 'file' => UploadedFile::fake()->createWithContent('manual-v1.txt', 'versión inicial'),
             ])
-            ->assertSessionHasErrors('comment');
-
-        $this->post(route('documents.store'), [
-            'title' => 'Manual',
-            'comment' => 'Primera versión del manual',
-            'file' => UploadedFile::fake()->createWithContent('manual-v1.txt', 'versión inicial'),
-        ])->assertRedirect();
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
         $document = Document::query()->firstOrFail();
-        $this->assertSame('Primera versión del manual', $document->versions()->firstOrFail()->comment);
+        $this->assertSame('Versión inicial', $document->versions()->firstOrFail()->comment);
+        $this->get(route('documents.index'))
+            ->assertOk()
+            ->assertDontSee('¿Qué cambió en esta versión? (Obligatorio)');
+        $this->get(route('documents.versions.index', $document))
+            ->assertOk()
+            ->assertSee('¿Qué cambió en esta versión? (Obligatorio)');
 
         $this->post(route('documents.versions.store', $document), [
             'file' => UploadedFile::fake()->createWithContent('manual-v2.txt', 'versión actualizada'),
