@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\UserRole;
 use App\Models\Document;
 use App\Models\DocumentVersion;
+use App\Models\Folder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -15,19 +16,19 @@ class DocumentReviewIntegrityTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_reader_only_sees_and_gets_the_latest_approved_version(): void
+    public function test_reader_sees_and_gets_the_latest_version_without_review_approval(): void
     {
         Storage::fake('documents');
         $editor = User::factory()->create(['role' => UserRole::Editor]);
         $administrator = User::factory()->create(['role' => UserRole::Administrador]);
         $reader = User::factory()->create(['role' => UserRole::Lector]);
         [$document, $versions] = $this->createDocument($editor, [
-            ['filename' => 'approved.txt', 'contents' => 'approved content', 'status' => 'Aprobado'],
+            ['filename' => 'reviewed.txt', 'contents' => 'reviewed content', 'status' => 'Revisada'],
             [
                 'filename' => 'draft.txt',
                 'contents' => 'draft content',
                 'status' => 'Pendiente',
-                'review_comment' => 'INTERNAL REVIEW NOTE',
+                'review_comment' => 'Se puede consultar mientras se revisa',
             ],
         ]);
         [$versionOne, $versionTwo] = $versions;
@@ -36,11 +37,10 @@ class DocumentReviewIntegrityTest extends TestCase
             ->get(route('documents.index'))
             ->assertOk()
             ->assertSee($document->title)
-            ->assertSee('v1')
-            ->assertDontSee('v2')
-            ->assertDontSee('draft.txt')
-            ->assertDontSee('INTERNAL REVIEW NOTE')
-            ->assertDontSee('Pendiente');
+            ->assertSee('v2')
+            ->assertSee('draft.txt')
+            ->assertSee('Se puede consultar mientras se revisa')
+            ->assertSee('Pendiente');
         $draftSearch = $this->get(route('documents.index', ['q' => 'draft.txt']))
             ->assertOk();
         $visibleHtml = preg_replace(
@@ -49,30 +49,35 @@ class DocumentReviewIntegrityTest extends TestCase
             $draftSearch->getContent()
         );
         $this->assertIsString($visibleHtml);
-        $this->assertStringNotContainsString($document->title, $visibleHtml);
+        $this->assertStringContainsString($document->title, $visibleHtml);
 
         $this->get(route('documents.versions.index', $document))
             ->assertOk()
-            ->assertSee('Documento aprobado')
-            ->assertSee('approved.txt')
-            ->assertDontSee('draft.txt')
-            ->assertDontSee('INTERNAL REVIEW NOTE')
-            ->assertDontSee('Aprobado');
-        $download = $this->get(route('documents.download', $document))->assertDownload('approved.txt');
-        $this->assertSame('approved content', file_get_contents($download->baseResponse->getFile()->getPathname()));
+            ->assertSee('Historial de versiones')
+            ->assertSee('reviewed.txt')
+            ->assertSee('draft.txt')
+            ->assertSee('Se puede consultar mientras se revisa')
+            ->assertSee('Revisada')
+            ->assertSee('Pendiente');
+        $download = $this->get(route('documents.download', $document))->assertDownload('draft.txt');
+        $this->assertSame('draft content', file_get_contents($download->baseResponse->getFile()->getPathname()));
         $this->get(route('documents.preview', $document))
             ->assertOk()
-            ->assertSee('approved content');
+            ->assertSee('draft content');
+        $this->get(route('documents.versions.download', [$document, $versionOne]))
+            ->assertDownload('reviewed.txt');
         $this->get(route('documents.versions.download', [$document, $versionTwo]))
-            ->assertStatus(404);
+            ->assertDownload('draft.txt');
         $this->get(route('documents.versions.preview', [$document, $versionTwo]))
-            ->assertStatus(404);
-        $this->get(route('documents.versions.preview.file', [$document, $versionTwo]))
-            ->assertStatus(404);
+            ->assertOk()
+            ->assertSee('draft content');
+        $this->get(route('documents.versions.preview', [$document, $versionOne]))
+            ->assertOk()
+            ->assertSee('reviewed content');
 
         $this->actingAs($administrator)
             ->post(route('documents.versions.review', [$document, $versionTwo]), [
-                'review_status' => 'Aprobado',
+                'review_status' => 'Revisada',
                 'review_comment' => 'Revisión completada',
             ])
             ->assertRedirect();
@@ -86,17 +91,18 @@ class DocumentReviewIntegrityTest extends TestCase
             ->get(route('documents.versions.index', $document))
             ->assertOk()
             ->assertSee('draft.txt')
-            ->assertDontSee('approved.txt')
-            ->assertDontSee('Revisión completada');
+            ->assertSee('reviewed.txt')
+            ->assertSee('Revisión completada');
         $download = $this->get(route('documents.download', $document))->assertDownload('draft.txt');
         $this->assertSame('draft content', file_get_contents($download->baseResponse->getFile()->getPathname()));
         $this->get(route('documents.versions.download', [$document, $versionOne]))
-            ->assertStatus(404);
+            ->assertDownload('reviewed.txt');
         $this->get(route('documents.versions.preview', [$document, $versionOne]))
-            ->assertStatus(404);
+            ->assertOk()
+            ->assertSee('reviewed content');
     }
 
-    public function test_reader_cannot_open_a_document_without_an_approved_version(): void
+    public function test_reader_can_open_a_document_whose_version_is_pending_review(): void
     {
         Storage::fake('documents');
         $editor = User::factory()->create(['role' => UserRole::Editor]);
@@ -108,13 +114,19 @@ class DocumentReviewIntegrityTest extends TestCase
         $this->actingAs($reader)
             ->get(route('documents.index'))
             ->assertOk()
-            ->assertDontSee($document->title);
-        $this->get(route('documents.versions.index', $document))->assertStatus(404);
-        $this->get(route('documents.download', $document))->assertStatus(404);
-        $this->get(route('documents.preview', $document))->assertStatus(404);
+            ->assertSee($document->title)
+            ->assertSee('Pendiente');
+        $this->get(route('documents.versions.index', $document))
+            ->assertOk()
+            ->assertSee('pending.txt');
+        $this->get(route('documents.download', $document))
+            ->assertDownload('pending.txt');
+        $this->get(route('documents.preview', $document))
+            ->assertOk()
+            ->assertSee('not approved');
     }
 
-    public function test_only_administrators_can_change_review_status_and_reviewer_cannot_manage_files(): void
+    public function test_reviewer_and_administrator_can_review_but_reviewer_cannot_manage_files(): void
     {
         Storage::fake('documents');
         $editor = User::factory()->create(['role' => UserRole::Editor]);
@@ -129,21 +141,21 @@ class DocumentReviewIntegrityTest extends TestCase
         $this->actingAs($administrator)
             ->get(route('documents.versions.index', $document))
             ->assertOk()
-            ->assertSee('Guardar estado')
+            ->assertSee('Guardar revisión')
             ->assertSee('Pendiente')
-            ->assertSee('Aprobado')
-            ->assertSee('Denegado')
-            ->assertDontSee('Requiere cambios');
+            ->assertSee('Revisada')
+            ->assertSee('Con observaciones');
 
         $this->actingAs($reviewer)
             ->get(route('documents.versions.index', $document))
             ->assertOk()
             ->assertSee('Pendiente')
-            ->assertDontSee('Guardar estado');
+            ->assertSee('Guardar revisión')
+            ->assertSee('Nota de revisión');
 
-        foreach (['Pendiente', 'Aprobado', 'Denegado'] as $status) {
-            $comment = $status === 'Denegado' ? 'Falta documentación de respaldo' : null;
-            $this->actingAs($administrator)
+        foreach (['Pendiente', 'Revisada', 'Con observaciones'] as $status) {
+            $comment = $status === 'Con observaciones' ? 'Falta documentación de respaldo' : null;
+            $this->actingAs($reviewer)
                 ->post(route('documents.versions.review', [$document, $version]), [
                     'review_status' => $status,
                     'review_comment' => $comment,
@@ -153,45 +165,45 @@ class DocumentReviewIntegrityTest extends TestCase
                 'id' => $version->id,
                 'review_status' => $status,
                 'review_comment' => $comment,
-                'reviewed_by' => $administrator->id,
+                'reviewed_by' => $reviewer->id,
             ]);
         }
         $this->assertDatabaseHas('activity_logs', [
-            'user_id' => $administrator->id,
+            'user_id' => $reviewer->id,
             'action' => 'review_document_version',
             'target_id' => $version->id,
+            'description' => 'Cambió el estado de revisión de Documento de prueba v1: Revisada → Con observaciones. Comentario: Falta documentación de respaldo',
         ]);
 
         $this->actingAs($administrator)
             ->post(route('documents.versions.review', [$document, $version]), [
-                'review_status' => 'Requiere cambios',
+                'review_status' => 'Estado no válido',
             ])
             ->assertSessionHasErrors('review_status');
         $this->post(route('documents.versions.review', [$document, $version]), [
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
+            'review_comment' => 'Revisión del administrador',
         ])->assertRedirect();
 
-        foreach ([$editor, $reviewer] as $readOnlyUser) {
-            $this->actingAs($readOnlyUser)
-                ->get(route('documents.versions.index', $document))
-                ->assertOk()
-                ->assertDontSee('Guardar estado');
-        }
+        $this->actingAs($editor)
+            ->get(route('documents.versions.index', $document))
+            ->assertOk()
+            ->assertDontSee('Guardar revisión');
         $this->actingAs($reader)
             ->get(route('documents.versions.index', $document))
             ->assertOk()
-            ->assertDontSee('Guardar estado');
+            ->assertDontSee('Guardar revisión');
 
-        foreach ([$editor, $reviewer, $reader] as $unauthorizedUser) {
+        foreach ([$editor, $reader] as $unauthorizedUser) {
             $this->actingAs($unauthorizedUser)
                 ->post(route('documents.versions.review', [$document, $version]), [
-                    'review_status' => 'Denegado',
+                    'review_status' => 'Con observaciones',
                 ])
                 ->assertForbidden();
         }
         $this->assertDatabaseHas('document_versions', [
             'id' => $version->id,
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
             'reviewed_by' => $administrator->id,
         ]);
 
@@ -200,6 +212,21 @@ class DocumentReviewIntegrityTest extends TestCase
             ->assertForbidden();
         $this->post(route('documents.lock', $document))
             ->assertForbidden();
+        $this->post(route('documents.store'), [
+            'title' => 'No autorizado',
+            'file' => UploadedFile::fake()->createWithContent('no-autorizado.txt', 'contenido'),
+        ])->assertForbidden();
+        $this->post(route('documents.versions.store', $document), [
+            'file' => UploadedFile::fake()->createWithContent('nueva-version.txt', 'contenido'),
+        ])->assertForbidden();
+        $this->post(route('trash.documents.destroy', $document))
+            ->assertForbidden();
+        $folder = Folder::query()->create([
+            'name' => 'Carpeta protegida',
+            'created_by' => $editor->id,
+        ]);
+        $this->post(route('trash.folders.destroy', $folder))
+            ->assertForbidden();
     }
 
     public function test_preview_serves_supported_files_and_escapes_text_fallbacks(): void
@@ -207,7 +234,7 @@ class DocumentReviewIntegrityTest extends TestCase
         Storage::fake('documents');
         $editor = User::factory()->create(['role' => UserRole::Editor]);
         [$textDocument] = $this->createDocument($editor, [
-            ['filename' => 'readme.txt', 'contents' => 'preview body', 'status' => 'Aprobado'],
+            ['filename' => 'readme.txt', 'contents' => 'preview body', 'status' => 'Revisada'],
         ]);
 
         $this->actingAs($editor)
@@ -224,7 +251,7 @@ class DocumentReviewIntegrityTest extends TestCase
             ['filename' => 'sample.png', 'contents' => base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/r9sAAAAASUVORK5CYII=')],
         ] as $previewable) {
             [$document] = $this->createDocument($editor, [
-                $previewable + ['status' => 'Aprobado'],
+                $previewable + ['status' => 'Revisada'],
             ]);
             $this->get(route('documents.preview', $document))
                 ->assertOk()
@@ -235,7 +262,7 @@ class DocumentReviewIntegrityTest extends TestCase
         }
 
         [$htmlDocument] = $this->createDocument($editor, [
-            ['filename' => 'unsafe.html', 'contents' => '<html><script>alert(1)</script></html>', 'status' => 'Aprobado'],
+            ['filename' => 'unsafe.html', 'contents' => '<html><script>alert(1)</script></html>', 'status' => 'Revisada'],
         ]);
         $this->get(route('documents.preview', $htmlDocument))
             ->assertOk()
@@ -251,7 +278,7 @@ class DocumentReviewIntegrityTest extends TestCase
         $approvedContents = $this->createDocxContents('Contenido aprobado con formato');
         $pendingContents = $this->createDocxContents('Contenido pendiente');
         [$document, [$approvedVersion, $pendingVersion]] = $this->createDocument($editor, [
-            ['filename' => 'contrato-aprobado.docx', 'contents' => $approvedContents, 'status' => 'Aprobado'],
+            ['filename' => 'contrato-aprobado.docx', 'contents' => $approvedContents, 'status' => 'Revisada'],
             ['filename' => 'contrato-pendiente.docx', 'contents' => $pendingContents, 'status' => 'Pendiente'],
         ]);
 
@@ -287,20 +314,21 @@ class DocumentReviewIntegrityTest extends TestCase
         $this->actingAs($reader)
             ->get(route('documents.preview', $document))
             ->assertOk()
-            ->assertSee('v1')
-            ->assertSee('contrato-aprobado.docx')
-            ->assertDontSee('contrato-pendiente.docx');
+            ->assertSee('v2')
+            ->assertSee('contrato-pendiente.docx')
+            ->assertDontSee('contrato-aprobado.docx');
 
         $readerPreview = $this->get(route('documents.preview.file', $document))->assertOk();
         $this->assertSame(
-            $approvedContents,
+            $pendingContents,
             file_get_contents($readerPreview->baseResponse->getFile()->getPathname())
         );
         $this->get(route('documents.versions.preview.file', [$document, $pendingVersion]))
-            ->assertNotFound();
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 
         [$spreadsheet] = $this->createDocument($editor, [
-            ['filename' => 'reporte.xlsx', 'contents' => 'spreadsheet', 'status' => 'Aprobado'],
+            ['filename' => 'reporte.xlsx', 'contents' => 'spreadsheet', 'status' => 'Revisada'],
         ]);
         $this->actingAs($editor)
             ->get(route('documents.preview', $spreadsheet))
@@ -322,7 +350,7 @@ class DocumentReviewIntegrityTest extends TestCase
             'xl/worksheets/sheet1.xml' => '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Países</t></is></c><c r="B1" t="inlineStr"><is><t>Ventas</t></is></c></row></sheetData></worksheet>',
         ]);
         [$xlsx] = $this->createDocument($editor, [
-            ['filename' => 'reporte.xlsx', 'contents' => $xlsxContents, 'status' => 'Aprobado'],
+            ['filename' => 'reporte.xlsx', 'contents' => $xlsxContents, 'status' => 'Revisada'],
         ]);
 
         $this->actingAs($editor)
@@ -342,7 +370,7 @@ class DocumentReviewIntegrityTest extends TestCase
 
         $xlsContents = "\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1".str_repeat("\0", 24);
         [$xls] = $this->createDocument($editor, [
-            ['filename' => 'reporte-antiguo.xls', 'contents' => $xlsContents, 'status' => 'Aprobado'],
+            ['filename' => 'reporte-antiguo.xls', 'contents' => $xlsContents, 'status' => 'Revisada'],
         ]);
         $this->get(route('documents.preview', $xls))->assertOk()->assertSee('spreadsheet-stage');
         $this->get(route('documents.preview.file', $xls))
@@ -354,7 +382,7 @@ class DocumentReviewIntegrityTest extends TestCase
         $this->assertIsString($csvApproved);
         $this->assertIsString($csvPending);
         [$csv, [$approvedCsvVersion, $pendingCsvVersion]] = $this->createDocument($editor, [
-            ['filename' => 'paises-aprobado.csv', 'contents' => $csvApproved, 'status' => 'Aprobado'],
+            ['filename' => 'paises-aprobado.csv', 'contents' => $csvApproved, 'status' => 'Revisada'],
             ['filename' => 'paises-pendiente.csv', 'contents' => $csvPending, 'status' => 'Pendiente'],
         ]);
         $this->get(route('documents.preview', $csv))
@@ -372,7 +400,7 @@ class DocumentReviewIntegrityTest extends TestCase
         );
 
         [$utf8CsvDocument] = $this->createDocument($editor, [
-            ['filename' => 'paises-utf8.csv', 'contents' => "Países,México,Canadá\r\n", 'status' => 'Aprobado'],
+            ['filename' => 'paises-utf8.csv', 'contents' => "Países,México,Canadá\r\n", 'status' => 'Revisada'],
         ]);
         $this->get(route('documents.preview.file', $utf8CsvDocument))
             ->assertOk()
@@ -382,9 +410,10 @@ class DocumentReviewIntegrityTest extends TestCase
         $readerResponse = $this->actingAs($reader)
             ->get(route('documents.preview.file', $csv))
             ->assertOk();
-        $this->assertSame($csvApproved, file_get_contents($readerResponse->baseResponse->getFile()->getPathname()));
+        $this->assertSame($csvPending, file_get_contents($readerResponse->baseResponse->getFile()->getPathname()));
         $this->get(route('documents.versions.preview.file', [$csv, $pendingCsvVersion]))
-            ->assertNotFound();
+            ->assertOk()
+            ->assertHeader('Content-Type', 'text/csv; charset=Windows-1252');
     }
 
     public function test_pptx_preview_shows_real_extension_and_suggests_pdf(): void
@@ -392,7 +421,7 @@ class DocumentReviewIntegrityTest extends TestCase
         Storage::fake('documents');
         $editor = User::factory()->create(['role' => UserRole::Editor]);
         [$presentation] = $this->createDocument($editor, [
-            ['filename' => 'junta-directiva.pptx', 'contents' => "\x00\x01", 'status' => 'Aprobado'],
+            ['filename' => 'junta-directiva.pptx', 'contents' => "\x00\x01", 'status' => 'Revisada'],
         ]);
 
         $this->actingAs($editor)
@@ -412,6 +441,7 @@ class DocumentReviewIntegrityTest extends TestCase
 
         $this->actingAs($editor)->post(route('documents.store'), [
             'title' => 'Hashable',
+            'comment' => 'Carga inicial para comprobar hash',
             'file' => UploadedFile::fake()->createWithContent('v1.txt', 'identical bytes'),
         ])->assertRedirect();
 
@@ -420,6 +450,7 @@ class DocumentReviewIntegrityTest extends TestCase
         $this->assertSame(hash('sha256', 'identical bytes'), $version->sha256);
 
         $this->post(route('documents.versions.store', $document), [
+            'comment' => 'Reenvío del mismo contenido',
             'file' => UploadedFile::fake()->createWithContent('renamed.txt', 'identical bytes'),
         ])->assertSessionHasErrors('file');
 
@@ -438,7 +469,7 @@ class DocumentReviewIntegrityTest extends TestCase
         $firstEditor = User::factory()->create(['role' => UserRole::Editor]);
         $secondEditor = User::factory()->create(['role' => UserRole::Editor]);
         [$document] = $this->createDocument($firstEditor, [
-            ['filename' => 'lock.txt', 'contents' => 'lock content', 'status' => 'Aprobado'],
+            ['filename' => 'lock.txt', 'contents' => 'lock content', 'status' => 'Revisada'],
         ]);
         $this->actingAs($firstEditor)
             ->post(route('documents.lock', $document))

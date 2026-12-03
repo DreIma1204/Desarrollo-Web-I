@@ -2,10 +2,10 @@
 
 namespace App\Models;
 
-use App\Enums\DocumentReviewStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 
 class DocumentVersion extends Model
 {
@@ -33,6 +33,24 @@ class DocumentVersion extends Model
         'reviewed_at' => 'datetime',
     ];
 
+    protected static function booted(): void
+    {
+        static::updating(function (self $version) {
+            $allowedFields = [
+                'review_status',
+                'review_comment',
+                'reviewed_by',
+                'reviewed_at',
+                'updated_at',
+            ];
+            $changedFields = array_diff(array_keys($version->getDirty()), $allowedFields);
+
+            if ($changedFields !== []) {
+                throw new LogicException('Los metadatos de una versión histórica son inmutables.');
+            }
+        });
+    }
+
     public function document(): BelongsTo
     {
         return $this->belongsTo(Document::class);
@@ -46,11 +64,6 @@ class DocumentVersion extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
-    }
-
-    public function isApproved(): bool
-    {
-        return $this->review_status === DocumentReviewStatus::Aprobado->value;
     }
 
     public function readableSize(): string

@@ -10,7 +10,7 @@ class ReviewDocumentVersionRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->isAdministrador() === true;
+        return $this->user()?->canReviewDocuments() === true;
     }
 
     /**

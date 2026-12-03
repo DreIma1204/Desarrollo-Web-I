@@ -47,8 +47,51 @@
         </div>
         <div class="flex gap-2">
             <button type="submit" class="rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Buscar</button>
-            <a id="clear-document-search" href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar</a>
+            <a id="clear-document-search" href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar filtros</a>
         </div>
+        <details class="w-full border-t border-slate-100 pt-3" @if ($hasDocumentFilters) open @endif>
+            <summary class="cursor-pointer text-sm font-medium text-brand-800">Filtros avanzados</summary>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                    <label for="filter-extension" class="block text-sm font-medium text-slate-700">Extensión</label>
+                    <input id="filter-extension" name="extension" value="{{ request()->query('extension') }}" maxlength="20" placeholder="Ej. pdf o .pdf" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+                    <p class="mt-1 text-xs text-slate-500">Escribe el tipo de archivo, con o sin punto.</p>
+                    @error('extension')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="filter-author" class="block text-sm font-medium text-slate-700">Autor</label>
+                    <select id="filter-author" name="author_id" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm">
+                        <option value="">Cualquier autor</option>
+                        @foreach ($authorOptions as $author)
+                            <option value="{{ $author->id }}" @selected((string) request()->query('author_id') === (string) $author->id)>{{ $author->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('author_id')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="filter-date-from" class="block text-sm font-medium text-slate-700">Desde</label>
+                    <input id="filter-date-from" name="fecha_desde" type="date" value="{{ request()->query('fecha_desde') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+                    @error('fecha_desde')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="filter-date-to" class="block text-sm font-medium text-slate-700">Hasta</label>
+                    <input id="filter-date-to" name="fecha_hasta" type="date" value="{{ request()->query('fecha_hasta') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+                    @error('fecha_hasta')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+            <div class="mt-4 flex flex-wrap gap-2">
+                <button type="submit" class="rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Aplicar filtros</button>
+                <a href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar filtros</a>
+            </div>
+        </details>
     </form>
 
     <section id="live-search-results" class="mt-6 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-live="polite">
@@ -85,9 +128,14 @@
                 @error('title')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
-                <label for="document-file" class="mt-3 block text-sm font-medium text-slate-700">Archivo (máximo 20 MB)</label>
+                <label for="document-file" class="mt-3 block text-sm font-medium text-slate-700">Archivo (máximo {{ number_format(config('filesystems.max_upload_size_kb') / 1024, 1) }} MB)</label>
                 <input id="document-file" name="file" type="file" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
                 @error('file')
+                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                @enderror
+                <label for="document-comment" class="mt-3 block text-sm font-medium text-slate-700">¿Qué cambió en esta versión? (Obligatorio)</label>
+                <input id="document-comment" name="comment" value="{{ old('comment') }}" required minlength="3" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="Describe brevemente el contenido inicial">
+                @error('comment')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
                 <button type="submit" class="mt-3 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Subir archivo</button>
@@ -122,6 +170,30 @@
                             <div class="flex items-center justify-end gap-2">
                                 <span class="text-sm text-slate-400" aria-hidden="true">›</span>
                                 @if (auth()->user()->canManageDocuments())
+                                    <details class="relative">
+                                        <summary class="cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Organizar</summary>
+                                        <div class="absolute right-0 z-10 mt-2 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm">
+                                            <form method="POST" action="{{ route('folders.rename', $childFolder) }}" class="space-y-2">
+                                                @csrf
+                                                @method('PATCH')
+                                                <label for="folder-name-{{ $childFolder->id }}" class="block text-xs font-medium text-slate-700">Renombrar carpeta</label>
+                                                <input id="folder-name-{{ $childFolder->id }}" name="name" value="{{ $childFolder->name }}" required maxlength="255" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white">Guardar nombre</button>
+                                            </form>
+                                            <form method="POST" action="{{ route('folders.move', $childFolder) }}" class="space-y-2">
+                                                @csrf
+                                                @method('PATCH')
+                                                <label for="folder-parent-{{ $childFolder->id }}" class="block text-xs font-medium text-slate-700">Mover carpeta</label>
+                                                <select id="folder-parent-{{ $childFolder->id }}" name="parent_id" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                    <option value="">Carpeta raíz</option>
+                                                    @foreach ($folderMoveOptions[$childFolder->id] ?? [] as $option)
+                                                        <option value="{{ $option['id'] }}" @selected((int) $childFolder->parent_id === $option['id'])>{{ $option['label'] }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Mover</button>
+                                            </form>
+                                        </div>
+                                    </details>
                                     @if (auth()->user()->isAdministrador() || ! in_array((int) $childFolder->id, $foldersBlockedFromTrash, true))
                                         <form method="POST" action="{{ route('trash.folders.destroy', $childFolder) }}" onsubmit="return confirm('¿Enviar esta carpeta y su contenido a la papelera?')">
                                             @csrf
@@ -149,7 +221,7 @@
                         <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                             <tr>
                                 <th class="px-5 py-3 font-medium">Archivo</th>
-                                <th class="px-5 py-3 font-medium">Versión y bloqueo</th>
+                                <th class="px-5 py-3 font-medium">Versión, revisión y bloqueo</th>
                                 <th class="px-5 py-3 font-medium">Tamaño</th>
                                 <th class="px-5 py-3 font-medium">Autor</th>
                                 <th class="px-5 py-3 font-medium">Fecha</th>
@@ -158,30 +230,66 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             @foreach ($documents as $document)
-                                @php($readerVersion = auth()->user()->role === \App\Enums\UserRole::Lector ? $document->latestApprovedVersionRelation : null)
                                 <tr>
                                     <td class="px-5 py-4">
                                         <p class="font-medium text-slate-800">{{ $document->title }}</p>
-                                        <p class="mt-0.5 text-xs text-slate-500">{{ $readerVersion?->original_filename ?? $document->original_filename }}</p>
+                                        <p class="mt-0.5 text-xs text-slate-500">{{ $document->original_filename }}</p>
                                         @if ($searchMode && $document->folder)
                                             <p class="mt-0.5 text-xs text-slate-500">Carpeta: {{ $document->folder->name }}</p>
                                         @endif
                                     </td>
                                     <td class="px-5 py-4">
-                                        <span class="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">v{{ $readerVersion?->version_number ?? $document->current_version }}</span>
-                                        @if (! $readerVersion && $document->hasActiveLock())
+                                        <span class="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">v{{ $document->current_version }}</span>
+                                        <span @class([
+                                            'mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
+                                            'bg-emerald-100 text-emerald-800' => $document->current_review_status === 'Revisada',
+                                            'bg-amber-100 text-amber-800' => $document->current_review_status === 'Con observaciones',
+                                            'bg-slate-100 text-slate-700' => ! in_array($document->current_review_status, ['Revisada', 'Con observaciones'], true),
+                                        ])>
+                                            {{ $document->current_review_status ?? 'Pendiente' }}
+                                        </span>
+                                        @if ($document->current_review_comment)
+                                            <span class="mt-1 block max-w-xs text-xs text-slate-600">Observación: {{ $document->current_review_comment }}</span>
+                                        @endif
+                                        @if (auth()->user()->canManageDocuments() && $document->hasActiveLock())
                                             <span class="mt-1 block text-xs font-medium text-amber-700">Bloqueado por {{ $document->lockedBy->name }}</span>
                                         @endif
                                     </td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $readerVersion?->readableSize() ?? $document->readableSize() }}</td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $readerVersion?->creator?->name ?? $document->creator->name }}</td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ ($readerVersion?->created_at ?? $document->created_at)->format('d/m/Y H:i') }}</td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->readableSize() }}</td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->creator->name }}</td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->created_at->format('d/m/Y H:i') }}</td>
                                     <td class="px-5 py-4">
                                         <div class="flex flex-wrap justify-end gap-2">
                                             <a href="{{ route('documents.preview', $document) }}" target="_blank" rel="noopener noreferrer" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Vista previa</a>
                                             <a href="{{ route('documents.download', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Descargar</a>
-                                            <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">{{ $readerVersion ? 'Documento aprobado' : 'Historial / Versiones' }}</a>
+                                            <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Historial / Versiones</a>
                                             @if (auth()->user()->canManageDocuments())
+                                                @if (! $document->isLockedByAnotherUser(auth()->user()))
+                                                    <details class="relative">
+                                                        <summary class="cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Organizar</summary>
+                                                        <div class="absolute right-0 z-10 mt-2 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm">
+                                                            <form method="POST" action="{{ route('documents.rename', $document) }}" class="space-y-2">
+                                                                @csrf
+                                                                @method('PATCH')
+                                                                <label for="document-title-{{ $document->id }}" class="block text-xs font-medium text-slate-700">Renombrar documento</label>
+                                                                <input id="document-title-{{ $document->id }}" name="title" value="{{ $document->title }}" required maxlength="255" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                                <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white">Guardar nombre</button>
+                                                            </form>
+                                                            <form method="POST" action="{{ route('documents.move', $document) }}" class="space-y-2">
+                                                                @csrf
+                                                                @method('PATCH')
+                                                                <label for="document-folder-{{ $document->id }}" class="block text-xs font-medium text-slate-700">Mover documento</label>
+                                                                <select id="document-folder-{{ $document->id }}" name="folder_id" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                                    <option value="">Carpeta raíz</option>
+                                                                    @foreach ($folderOptions as $option)
+                                                                        <option value="{{ $option['id'] }}" @selected((int) $document->folder_id === $option['id'])>{{ $option['label'] }}</option>
+                                                                    @endforeach
+                                                                </select>
+                                                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Mover</button>
+                                                            </form>
+                                                        </div>
+                                                    </details>
+                                                @endif
                                                 @if (! $document->isLockedByAnotherUser(auth()->user()))
                                                     <a href="{{ route('documents.versions.index', $document) }}#upload-version" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Subir nueva versión</a>
                                                 @endif
@@ -231,6 +339,9 @@
             const browseContent = document.getElementById('documents-browse-content');
             const searchIndex = JSON.parse(document.getElementById('document-search-index').textContent);
             const maxVisibleResults = 40;
+            const hasDocumentFilters = @json($hasDocumentFilters);
+
+            if (hasDocumentFilters) return;
 
             const actionClass = 'inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50';
 
@@ -500,6 +611,10 @@
                         appendHighlightedText(metadata, item.folder_path, queryTerms);
                         metadata.append(document.createTextNode(` · ${item.size_formatted} · v${item.current_version}`));
                         details.append(filename, metadata);
+                        const review = document.createElement('p');
+                        review.className = 'mt-1 text-xs text-slate-600';
+                        review.textContent = `Revisión: ${item.review_status || 'Pendiente'}${item.review_comment ? ` · Observación: ${item.review_comment}` : ''}`;
+                        details.append(review);
                     } else if (item.folder_path !== item.title) {
                         const location = document.createElement('p');
                         location.className = 'mt-1 text-xs text-slate-500';

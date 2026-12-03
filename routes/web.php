@@ -37,11 +37,15 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/documents/{document}/versions/{version}/preview', [DocumentVersionController::class, 'preview'])->name('documents.versions.preview');
     Route::get('/documents/{document}/versions/{version}/preview/file', [DocumentVersionController::class, 'previewFile'])->name('documents.versions.preview.file');
     Route::post('/documents/{document}/versions/{version}/review', [DocumentVersionController::class, 'review'])
-        ->middleware('admin')->name('documents.versions.review');
+        ->name('documents.versions.review');
 
     Route::middleware('document-manager')->group(function () {
         Route::post('/folders', [FolderController::class, 'store'])->name('folders.store');
+        Route::patch('/folders/{folder}/rename', [FolderController::class, 'rename'])->name('folders.rename');
+        Route::patch('/folders/{folder}/move', [FolderController::class, 'move'])->name('folders.move');
         Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+        Route::patch('/documents/{document}/rename', [DocumentController::class, 'rename'])->name('documents.rename');
+        Route::patch('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
         Route::post('/documents/{document}/versions', [DocumentVersionController::class, 'store'])->name('documents.versions.store');
         Route::post('/documents/{document}/versions/{version}/restore', [DocumentVersionController::class, 'restore'])->name('documents.versions.restore');
         Route::post('/documents/{document}/lock', [DocumentLockController::class, 'lock'])->name('documents.lock');
@@ -57,5 +61,8 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::get('/users', [UserController::class, 'index'])->name('users.index');
         Route::get('/users/create', [UserController::class, 'create'])->name('users.create');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');
+        Route::get('/users/{user}/edit', [UserController::class, 'edit'])->name('users.edit');
+        Route::put('/users/{user}', [UserController::class, 'update'])->name('users.update');
+        Route::patch('/users/{user}/toggle-active', [UserController::class, 'toggleActive'])->name('users.toggle-active');
     });
 });

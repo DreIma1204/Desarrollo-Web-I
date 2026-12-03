@@ -51,6 +51,11 @@ class User extends Authenticatable
         return in_array($this->role, [UserRole::Administrador, UserRole::Editor], true);
     }
 
+    public function canReviewDocuments(): bool
+    {
+        return in_array($this->role, [UserRole::Administrador, UserRole::Revisor], true);
+    }
+
     public function folders(): HasMany
     {
         return $this->hasMany(Folder::class, 'created_by');

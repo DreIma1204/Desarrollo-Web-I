@@ -17,7 +17,7 @@ return new class extends Migration
             $table->string('mime_type');
             $table->unsignedBigInteger('size_bytes');
             $table->string('storage_path');
-            $table->string('comment')->nullable();
+            $table->string('comment', 500)->nullable();
             $table->foreignId('created_by')->constrained('users')->restrictOnDelete();
             $table->timestamps();
 

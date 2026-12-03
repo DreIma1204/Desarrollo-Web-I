@@ -1,135 +1,159 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Plataforma web de gestión documental
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+Aplicación para almacenar documentos de forma privada, administrar sus versiones y
+colaborar mediante una revisión opcional. Está construida con Laravel 10 y MySQL, y
+puede ejecutarse localmente en Windows con Laragon.
 
-## About Laravel
+## Arquitectura y funciones
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **Backend:** Laravel 10, PHP 8.1 o superior, rutas web, controladores, Form Requests,
+  middleware y modelos Eloquent.
+- **Base de datos:** MySQL, con relaciones y restricciones para usuarios, carpetas,
+  documentos, versiones y bitácora.
+- **Interfaz:** vistas Blade con Tailwind CSS cargado actualmente desde CDN. El proyecto
+  incluye Vite, pero las vistas principales no usan `@vite` para cargar sus estilos.
+- **Archivos:** almacenamiento privado en `storage/app/documents`; las descargas y
+  vistas previas pasan por rutas autenticadas. Los PDF e imágenes se previsualizan en el
+  navegador; hay visores cliente adicionales para formatos compatibles.
+- **Versiones:** historial consecutivo con autor, fecha, comentario obligatorio, tamaño y
+  hash SHA-256. Se rechazan archivos duplicados dentro del historial del documento y los
+  metadatos de creación de versiones no se pueden editar.
+- **Revisión:** Administrador y Revisor pueden dejar un estado y una observación. La
+  revisión es informativa y nunca bloquea la consulta o descarga de una versión.
+- **Roles:** Administrador, Editor, Revisor y Lector. Las operaciones de gestión se
+  autorizan en el servidor; ocultar botones en la interfaz no sustituye esos controles.
+- **Bloqueos:** un documento bloqueado para edición se libera automáticamente al vencer
+  el plazo de dos horas, y la liberación queda auditada.
+- **Papelera y bitácora:** elementos eliminados se conservan el número de días indicado
+  por `TRASH_RETENTION_DAYS` y después se purgan junto con archivos sin referencias. La
+  tarea registra las purgas y libera bloqueos caducados. La bitácora es de solo inserción
+  desde los eventos de actualización y eliminación de Eloquent.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Instalación en Laragon
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+1. Instala Laragon con PHP 8.1 o superior, MySQL y Composer. Inicia Apache y MySQL desde
+   Laragon.
+2. Abre Laragon Terminal y sitúate en el proyecto:
 
-## Learning Laravel
+   ```powershell
+   cd C:\laragon\www\Desarrollo-Web-I
+   composer install
+   ```
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+3. Si todavía no existe `.env`, créalo desde el ejemplo:
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+   ```powershell
+   Copy-Item .env.example .env
+   ```
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+   Crea una base de datos vacía desde HeidiSQL/phpMyAdmin y configura en `.env` sus
+   valores `DB_DATABASE`, `DB_USERNAME` y `DB_PASSWORD`. La configuración de ejemplo
+   presupone MySQL local en `127.0.0.1:3306`.
+4. Genera la clave de la aplicación, crea las tablas y carga las cuentas de demostración:
 
-## Laravel Sponsors
+   ```powershell
+   php artisan key:generate
+   php artisan migrate --seed
+   ```
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+5. Inicia el servidor local:
 
-### Premium Partners
+   ```powershell
+   php artisan serve
+   ```
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[WebReinvent](https://webreinvent.com/)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[Cyber-Duck](https://cyber-duck.co.uk)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Jump24](https://jump24.co.uk)**
-- **[Redberry](https://redberry.international/laravel/)**
-- **[Active Logic](https://activelogic.com)**
-- **[byte5](https://byte5.de)**
-- **[OP.GG](https://op.gg)**
+   Abre la URL que indique Artisan, normalmente `http://127.0.0.1:8000`. También puedes
+   configurar un virtual host de Laragon para apuntar a la carpeta `public`.
+6. La interfaz actual carga Tailwind desde CDN, así que no requiere compilar assets para
+   ejecutarse. Si trabajas con los assets de Vite del proyecto, instala Node.js y ejecuta
+   `npm install` y `npm run build`.
 
-## Contributing
+### Configuración opcional
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+En `.env`:
 
-## Code of Conduct
+```dotenv
+MAX_UPLOAD_SIZE_KB=512000
+TRASH_RETENTION_DAYS=30
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+`MAX_UPLOAD_SIZE_KB` limita cada carga (por defecto, 500 MB). Configura también
+`upload_max_filesize` y `post_max_size` en el PHP que utiliza Laragon para que permitan
+un tamaño igual o mayor.
 
-## Security Vulnerabilities
+La purga se programa diariamente. En desarrollo puedes mantener el scheduler activo con:
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+```powershell
+php artisan schedule:work
+```
 
-## License
+En un Windows Server, configura el Programador de tareas para ejecutar
+`php artisan schedule:run` cada minuto desde la carpeta del proyecto.
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+### Cuentas de demostración
 
-## Revisión, publicación e integridad documental
+Las cuentas las crea `php artisan migrate --seed`. Úsalas solo en una instalación local
+de prueba y cambia sus contraseñas antes de cualquier despliegue:
 
-- El explorador entrega al cargar un índice compacto en memoria con carpetas y
-  documentos activos permitidos por el rol. Al escribir filtra localmente, sin
-  temporizador ni petición por tecla; normaliza acentos y separadores, prioriza
-  coincidencias exactas/iniciales, palabras separadas y errores tipográficos cercanos,
-  y resalta las coincidencias. Escape o Limpiar restaura la vista; Enter conserva el
-  envío GET tradicional. Las acciones vuelven a cargar el explorador y regeneran el
-  índice actualizado. El Lector recibe solo los datos de la última versión aprobada;
-  las rutas de vista previa y descarga vuelven a verificar permisos.
-- Los índices compuestos ayudan con listados activos, carpetas y ordenación. La
-  búsqueda local no consulta la base de datos por tecla; en bases con muchos registros,
-  el tamaño del índice inicial y la búsqueda SQL tradicional con comodín inicial
-  pueden requerir optimización adicional.
-- Las versiones nuevas comienzan como `Pendiente`. El rol Revisor puede consultar el
-  historial completo; únicamente el Administrador puede cambiar el estado a `Pendiente`,
-  `Aprobado` o `Denegado`. El cambio y el comentario opcional quedan registrados con el
-  usuario y la fecha en la bitácora.
-- El rol Lector solo ve y descarga la versión aprobada de número más alto. Si una nueva
-  versión está pendiente, continúa viendo la aprobación anterior; si no existe ninguna
-  aprobada, el documento no aparece para ese rol.
-- Las cargas registran el hash SHA-256. Una nueva versión idéntica a cualquier versión
-  previa del mismo documento se rechaza y el intento queda en la bitácora.
-- El visor dedicado muestra PDF, imágenes rasterizadas y archivos de texto/código en el
-  navegador. DOCX se renderiza con `docx-preview` en el cliente, conservando el diseño del
-  documento; el binario se obtiene de una ruta autenticada que vuelve a validar el rol y la
-  versión autorizada. XLSX, XLS y CSV se muestran como tablas con pestañas; el CSV detecta
-  UTF-8 o Windows-1252. PPTX y otros formatos no compatibles muestran el nombre real y una
-  tarjeta con acceso a la descarga; para presentaciones se recomienda subir también un PDF.
-  Las librerías de los visores están fijadas por versión e integridad SRI.
-- Los bloqueos de edición vencen al superar dos horas desde `locked_at`; al liberar un
-  bloqueo vencido se registra el evento en la bitácora.
-- Las versiones existentes al aplicar la migración de revisión se consideran aprobadas
-  para conservar el acceso previo; las cargas posteriores empiezan como pendientes.
+| Rol | Correo | Contraseña inicial |
+| --- | --- | --- |
+| Administrador | `admin@controlador.test` | `Admin123!` |
+| Editor | `editor@controlador.test` | `Editor123!` |
+| Revisor | `revisor@controlador.test` | `Revisor123!` |
+| Lector | `lector@controlador.test` | `Lector123!` |
 
-## Acceso de desarrollo mediante Cloudflare Tunnel
+## Justificación del stack
 
-Este procedimiento sirve para mostrar la aplicación local desde otro dispositivo. No es
-un despliegue de producción: un Quick Tunnel publica la aplicación en Internet mientras
-`cloudflared` esté ejecutándose. Usa únicamente datos de prueba, cambia las credenciales
-de demostración y no subas documentos confidenciales.
+Laravel proporciona una estructura MVC y mecanismos integrados para autenticación,
+validación, autorización, tareas programadas, almacenamiento y acceso relacional mediante
+Eloquent. Esto permite mantener reglas de permisos y operaciones de archivos en el
+servidor, separadas de las vistas.
+
+MySQL es adecuado para relacionar usuarios, documentos, carpetas y versiones, y para
+mantener la integridad de esos datos mediante claves foráneas. Blade permite construir
+las pantallas de administración y consulta directamente con el backend; el almacenamiento
+local privado evita publicar documentos en `public/`. En conjunto, el stack es compatible
+con Laragon y facilita el desarrollo, la instalación y la demostración local del proyecto.
+
+## Pruebas
+
+Ejecuta la suite desde la raíz:
+
+```powershell
+php artisan test
+```
+
+Las pruebas usan SQLite en memoria, de acuerdo con `phpunit.xml`.
+
+## Acceso de demostración mediante Cloudflare Tunnel
+
+Este procedimiento publica temporalmente la aplicación local para una demostración; no
+es un despliegue de producción. Utiliza únicamente datos de prueba y no subas documentos
+confidenciales.
 
 1. Instala `cloudflared` para Windows desde la
    [página oficial de descargas](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/downloads/)
    y comprueba que `cloudflared --version` funciona en PowerShell.
-2. En la raíz del proyecto, inicia Laravel en loopback:
+2. Inicia Laravel en loopback:
 
    ```powershell
    php artisan serve --host 127.0.0.1 --port 8000
    ```
 
-3. En una segunda ventana de PowerShell, inicia el Quick Tunnel:
+3. En otra terminal inicia un Quick Tunnel:
 
    ```powershell
    cloudflared tunnel --url http://127.0.0.1:8000
    ```
 
-4. Copia la URL HTTPS `https://...trycloudflare.com` que muestra la terminal y ábrela
-   desde el dispositivo que hará la demostración. La URL temporal cambia al reiniciar el
-   túnel; deja ambas terminales abiertas durante la prueba.
-5. Para la sesión HTTPS, configura `SESSION_SECURE_COOKIE=true` en `.env`; para volver
-   al acceso local HTTP, quítalo o configúralo en `false`. Si hay configuración cacheada,
-   ejecuta `php artisan config:clear`. `TRUSTED_PROXIES=127.0.0.1,::1` permite que
-   Laravel reconozca los encabezados HTTPS enviados por el proxy local de cloudflared.
+4. Abre desde el otro dispositivo la URL HTTPS temporal que muestra `cloudflared`.
+   Cambia las contraseñas de demostración y deja ambas terminales abiertas durante la
+   presentación.
+5. Para esa sesión configura `SESSION_SECURE_COOKIE=true` en `.env`; vuelve a quitarlo o
+   ponerlo en `false` al usar HTTP local. Si hay configuración cacheada, ejecuta
+   `php artisan config:clear`. `TRUSTED_PROXIES=127.0.0.1,::1` permite que Laravel
+   reconozca los encabezados HTTPS enviados por el proxy local.
 
 Los Quick Tunnels son temporales y están pensados para pruebas. No expongas servicios de
-base de datos ni uses credenciales o información real. Consulta la
+base de datos ni utilices credenciales o información real. Consulta la
 [guía oficial de Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/).

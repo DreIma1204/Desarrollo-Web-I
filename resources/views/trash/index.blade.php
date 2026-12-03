@@ -6,7 +6,9 @@
     <div>
         <p class="text-sm text-slate-500">Elementos eliminados lógicamente</p>
         <h1 class="mt-1 text-2xl font-semibold text-slate-900">Papelera</h1>
-        <p class="mt-2 text-sm text-slate-600">Los archivos y las versiones se conservan hasta que un Administrador los elimine definitivamente.</p>
+        <p class="mt-2 text-sm text-slate-600">
+            Los elementos se eliminan automáticamente después de {{ $retentionDays }} días. El tiempo restante aparece en cada fila.
+        </p>
     </div>
 
     <section class="mt-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -23,6 +25,7 @@
                             <th class="px-5 py-3 font-medium">Carpeta</th>
                             <th class="px-5 py-3 font-medium">Enviada por</th>
                             <th class="px-5 py-3 font-medium">Fecha de eliminación</th>
+                            <th class="px-5 py-3 font-medium">Días restantes</th>
                             <th class="px-5 py-3 font-medium"><span class="sr-only">Acciones</span></th>
                         </tr>
                     </thead>
@@ -36,6 +39,9 @@
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $folder->deletedBy?->name ?? 'Usuario eliminado' }}</td>
                                 <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $folder->deleted_at->format('d/m/Y H:i') }}</td>
+                                <td class="whitespace-nowrap px-5 py-4 text-slate-600">
+                                    {{ $folder->retention_days_left }} {{ $folder->retention_days_left === 1 ? 'día' : 'días' }}
+                                </td>
                                 <td class="px-5 py-4">
                                     <div class="flex flex-wrap justify-end gap-2">
                                         @if ($parentIsTrashed)
@@ -77,6 +83,7 @@
                             <th class="px-5 py-3 font-medium">Documento</th>
                             <th class="px-5 py-3 font-medium">Enviado por</th>
                             <th class="px-5 py-3 font-medium">Fecha de eliminación</th>
+                            <th class="px-5 py-3 font-medium">Días restantes</th>
                             <th class="px-5 py-3 font-medium"><span class="sr-only">Acciones</span></th>
                         </tr>
                     </thead>
@@ -90,6 +97,9 @@
                                 </td>
                                 <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->deletedBy?->name ?? 'Usuario eliminado' }}</td>
                                 <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->deleted_at->format('d/m/Y H:i') }}</td>
+                                <td class="whitespace-nowrap px-5 py-4 text-slate-600">
+                                    {{ $document->retention_days_left }} {{ $document->retention_days_left === 1 ? 'día' : 'días' }}
+                                </td>
                                 <td class="px-5 py-4">
                                     <div class="flex flex-wrap justify-end gap-2">
                                         @if ($parentIsTrashed)

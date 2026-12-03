@@ -30,6 +30,7 @@ class DocumentManagementTest extends TestCase
         $this->post(route('documents.store'), [
             'folder_id' => $folder->id,
             'title' => 'Contrato de prueba',
+            'comment' => 'Carga inicial del contrato',
             'file' => UploadedFile::fake()->createWithContent('contrato.txt', 'contenido privado'),
         ])->assertRedirect(route('documents.index', ['folder' => $folder->id]));
 
@@ -59,18 +60,12 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($editor)->post(route('documents.store'), [
             'title' => 'Manual',
+            'comment' => 'Carga inicial del manual',
             'file' => UploadedFile::fake()->createWithContent('manual-v1.txt', 'contenido v1'),
         ])->assertRedirect(route('documents.index'));
 
         $document = Document::query()->firstOrFail();
         $versionOne = $document->versions()->where('version_number', 1)->firstOrFail();
-        $administrator = User::factory()->create(['role' => UserRole::Administrador]);
-        $this->actingAs($administrator)
-            ->post(route('documents.versions.review', [$document, $versionOne]), [
-                'review_status' => 'Aprobado',
-                'review_comment' => 'Versión inicial aprobada',
-            ])
-            ->assertRedirect();
 
         $this->actingAs($editor);
         $this->post(route('documents.versions.store', $document), [
@@ -90,29 +85,21 @@ class DocumentManagementTest extends TestCase
             ->get(route('documents.versions.index', $document))
             ->assertOk()
             ->assertSee('v1')
-            ->assertDontSee('v2')
-            ->assertDontSee('Aprobado')
+            ->assertSee('v2')
+            ->assertSee('Pendiente')
             ->assertDontSee('Restaurar');
         $download = $this->get(route('documents.versions.download', [$document, $versionOne]))
             ->assertDownload('manual-v1.txt');
         $this->assertSame('contenido v1', file_get_contents($download->baseResponse->getFile()->getPathname()));
-        $this->get(route('documents.versions.download', [$document, $versionTwo]))
-            ->assertNotFound();
-
-        $this->actingAs($administrator)
-            ->post(route('documents.versions.review', [$document, $versionTwo]), [
-                'review_status' => 'Aprobado',
-                'review_comment' => 'Actualización aprobada',
-            ])
-            ->assertRedirect();
-        $this->actingAs($reader)
-            ->get(route('documents.versions.index', $document))
-            ->assertOk()
-            ->assertSee('v2')
-            ->assertDontSee('v1');
+        $versionDownload = $this->get(route('documents.versions.download', [$document, $versionTwo]))
+            ->assertDownload('manual-v2.txt');
+        $this->assertSame('contenido v2', file_get_contents($versionDownload->baseResponse->getFile()->getPathname()));
         $download = $this->get(route('documents.download', $document))
             ->assertDownload('manual-v2.txt');
         $this->assertSame('contenido v2', file_get_contents($download->baseResponse->getFile()->getPathname()));
+        $this->get(route('documents.preview', $document))
+            ->assertOk()
+            ->assertSee('contenido v2');
 
         $this->actingAs($editor)
             ->post(route('documents.versions.restore', [$document, $versionOne]))
@@ -130,7 +117,8 @@ class DocumentManagementTest extends TestCase
             ->get(route('documents.versions.index', $document))
             ->assertOk()
             ->assertSee('v2')
-            ->assertDontSee('v3');
+            ->assertSee('v3')
+            ->assertSee('Pendiente');
     }
 
     public function test_document_lock_blocks_other_users_and_administrator_can_force_unlock(): void
@@ -156,6 +144,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($administrator)
             ->post(route('documents.versions.store', $document), [
+                'comment' => 'Intento mientras está bloqueado',
                 'file' => UploadedFile::fake()->createWithContent('poliza-v2.txt', 'contenido v2'),
             ])
             ->assertForbidden()
@@ -163,6 +152,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($editor)
             ->post(route('documents.versions.store', $document), [
+                'comment' => 'Actualización de póliza',
                 'file' => UploadedFile::fake()->createWithContent('poliza-v2.txt', 'contenido v2'),
             ])
             ->assertRedirect(route('documents.index'));
@@ -185,6 +175,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($administrator)
             ->post(route('documents.versions.store', $document), [
+                'comment' => 'Actualización administrativa',
                 'file' => UploadedFile::fake()->createWithContent('poliza-v3.txt', 'contenido v3'),
             ])
             ->assertRedirect(route('documents.index'));
@@ -219,7 +210,7 @@ class DocumentManagementTest extends TestCase
             'mime_type' => 'text/plain',
             'size_bytes' => 10,
             'storage_path' => 'publico.txt',
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
             'created_by' => $folder->created_by,
         ]);
         Storage::disk('documents')->put($document->storage_path, 'contenido');
@@ -291,7 +282,7 @@ class DocumentManagementTest extends TestCase
             'size_bytes' => strlen($contents),
             'storage_path' => $storagePath,
             'sha256' => hash('sha256', $contents),
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
             'created_by' => $creator->id,
         ]);
 

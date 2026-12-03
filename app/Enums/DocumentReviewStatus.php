@@ -5,8 +5,8 @@ namespace App\Enums;
 enum DocumentReviewStatus: string
 {
     case Pendiente = 'Pendiente';
-    case Aprobado = 'Aprobado';
-    case Denegado = 'Denegado';
+    case Revisada = 'Revisada';
+    case ConObservaciones = 'Con observaciones';
 
     /**
      * @return array<int, string>

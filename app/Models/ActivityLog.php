@@ -4,10 +4,22 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use LogicException;
 
 class ActivityLog extends Model
 {
     public $timestamps = false;
+
+    protected static function booted(): void
+    {
+        static::updating(static function (): void {
+            throw new LogicException('Los registros de auditoría no se pueden modificar.');
+        });
+
+        static::deleting(static function (): void {
+            throw new LogicException('Los registros de auditoría no se pueden eliminar.');
+        });
+    }
 
     protected $fillable = [
         'user_id',

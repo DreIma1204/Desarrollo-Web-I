@@ -8,6 +8,8 @@ use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class DocumentSearchTest extends TestCase
@@ -75,7 +77,103 @@ class DocumentSearchTest extends TestCase
         $response->assertSee('name="q"', false);
     }
 
-    public function test_live_search_returns_role_appropriate_actions_and_only_readers_approved_version_data(): void
+    public function test_advanced_search_filters_by_extension_author_dates_and_combined_criteria(): void
+    {
+        $authorOne = User::factory()->create(['role' => UserRole::Editor, 'name' => 'Autora Uno']);
+        $authorTwo = User::factory()->create(['role' => UserRole::Editor, 'name' => 'Autor Dos']);
+        $reader = User::factory()->create(['role' => UserRole::Lector]);
+        $folder = Folder::query()->create([
+            'name' => 'Planes de trabajo',
+            'created_by' => $authorOne->id,
+        ]);
+        $pdf = $this->createDocument(
+            $authorOne,
+            $folder,
+            'Plan de ejecución',
+            'plan-final.PDF',
+            $authorOne,
+            Carbon::parse('2026-10-10 09:00:00')
+        );
+        $docx = $this->createDocument(
+            $authorOne,
+            null,
+            'Plan de riesgos',
+            'riesgos.docx',
+            $authorTwo,
+            Carbon::parse('2026-10-11 23:59:59')
+        );
+        $jpg = $this->createDocument(
+            $authorTwo,
+            null,
+            'Mapa del proceso',
+            'mapa.jpg',
+            $authorOne,
+            Carbon::parse('2026-10-12 08:00:00')
+        );
+        $deleted = $this->createDocument(
+            $authorOne,
+            null,
+            'Plan eliminado',
+            'plan-archivado.pdf',
+            $authorOne,
+            Carbon::parse('2026-10-10 12:00:00')
+        );
+        $deleted->delete();
+
+        $extensionResults = $this->actingAs($reader)
+            ->get(route('documents.index', ['extension' => '.PDF']))
+            ->assertOk();
+        $extensionHtml = $this->visibleSearchResults($extensionResults->getContent());
+        $this->assertStringContainsString($pdf->title, $extensionHtml);
+        $this->assertStringNotContainsString($docx->title, $extensionHtml);
+        $this->assertStringNotContainsString($deleted->title, $extensionHtml);
+        $extensionResults->assertSee('value=".PDF"', false);
+
+        $byAuthor = $this->get(route('documents.index', ['author_id' => $authorTwo->id]))
+            ->assertOk()
+            ->assertSee($docx->title)
+            ->assertSee($jpg->title)
+            ->assertSee('selected', false);
+        $this->assertStringContainsString('value="'.$authorTwo->id.'" selected', $byAuthor->getContent());
+
+        $dateResults = $this->get(route('documents.index', [
+            'fecha_desde' => '2026-10-11',
+            'fecha_hasta' => '2026-10-11',
+        ]))->assertOk();
+        $dateHtml = $this->visibleSearchResults($dateResults->getContent());
+        $this->assertStringContainsString($docx->title, $dateHtml);
+        $this->assertStringNotContainsString($pdf->title, $dateHtml);
+        $this->assertStringNotContainsString($jpg->title, $dateHtml);
+
+        $endDateResults = $this->get(route('documents.index', ['fecha_hasta' => '2026-10-11']))
+            ->assertOk();
+        $endDateHtml = $this->visibleSearchResults($endDateResults->getContent());
+        $this->assertStringContainsString($pdf->title, $endDateHtml);
+        $this->assertStringContainsString($docx->title, $endDateHtml);
+        $this->assertStringNotContainsString($jpg->title, $endDateHtml);
+
+        $startDateResults = $this->get(route('documents.index', ['fecha_desde' => '2026-10-12']))
+            ->assertOk();
+        $startDateHtml = $this->visibleSearchResults($startDateResults->getContent());
+        $this->assertStringContainsString($jpg->title, $startDateHtml);
+        $this->assertStringNotContainsString($docx->title, $startDateHtml);
+
+        $combinedResults = $this->get(route('documents.index', [
+            'q' => 'Plan',
+            'extension' => 'pdf',
+            'author_id' => $authorOne->id,
+            'fecha_desde' => '2026-10-10',
+            'fecha_hasta' => '2026-10-10',
+        ]))->assertOk();
+        $combinedHtml = $this->visibleSearchResults($combinedResults->getContent());
+        $this->assertStringContainsString($pdf->title, $combinedHtml);
+        $this->assertStringNotContainsString($docx->title, $combinedHtml);
+        $this->assertStringNotContainsString($jpg->title, $combinedHtml);
+        $this->assertStringNotContainsString($deleted->title, $combinedHtml);
+        $combinedResults->assertSee('value="2026-10-10"', false);
+    }
+
+    public function test_live_search_returns_the_current_version_for_readers_and_reviewers(): void
     {
         $creator = User::factory()->create(['role' => UserRole::Editor]);
         $reader = User::factory()->create(['role' => UserRole::Lector]);
@@ -104,15 +202,15 @@ class DocumentSearchTest extends TestCase
         $this->actingAs($reader)
             ->getJson(route('documents.live-search', ['q' => 'Reporte mensual']))
             ->assertOk()
-            ->assertJsonPath('documents.0.filename', 'reporte-aprobado.pdf')
-            ->assertJsonPath('documents.0.version', 1)
+            ->assertJsonPath('documents.0.filename', 'reporte-pendiente-privado.pdf')
+            ->assertJsonPath('documents.0.version', 2)
             ->assertJsonPath('documents.0.location', $folder->name)
-            ->assertJsonPath('documents.0.actions.history', null)
-            ->assertJsonMissing(['filename' => 'reporte-pendiente-privado.pdf']);
+            ->assertJsonPath('documents.0.actions.history', route('documents.versions.index', $document))
+            ->assertJsonPath('documents.0.review_status', 'Pendiente');
 
         $this->getJson(route('documents.live-search', ['q' => 'reporte-pendiente-privado']))
             ->assertOk()
-            ->assertJsonCount(0, 'documents');
+            ->assertJsonPath('documents.0.filename', 'reporte-pendiente-privado.pdf');
 
         $this->actingAs($reviewer)
             ->getJson(route('documents.live-search', ['q' => 'reporte-pendiente-privado']))
@@ -159,7 +257,7 @@ class DocumentSearchTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_explorer_embeds_a_compact_index_filtered_for_the_current_role(): void
+    public function test_explorer_embeds_current_version_data_for_all_read_roles(): void
     {
         $creator = User::factory()->create(['role' => UserRole::Editor]);
         $reader = User::factory()->create(['role' => UserRole::Lector]);
@@ -195,11 +293,10 @@ class DocumentSearchTest extends TestCase
             ->get(route('documents.index'))
             ->assertOk()
             ->assertSee('document-search-index', false)
-            ->assertSee('ACTA_2026_Final.pdf')
+            ->assertSee('acta-privada-pendiente.pdf')
             ->assertSee('Actas \\/ 2026', false)
-            ->assertDontSee('acta-privada-pendiente.pdf')
-            ->assertDontSee('"current_version":2', false)
-            ->assertDontSee($escapedHistoryUrl, false);
+            ->assertSee('"current_version":2', false)
+            ->assertSee($escapedHistoryUrl, false);
 
         $this->actingAs($reviewer)
             ->get(route('documents.index'))
@@ -208,8 +305,15 @@ class DocumentSearchTest extends TestCase
             ->assertSee($escapedHistoryUrl, false);
     }
 
-    private function createDocument(User $creator, ?Folder $folder, string $title, string $filename): Document
-    {
+    private function createDocument(
+        User $creator,
+        ?Folder $folder,
+        string $title,
+        string $filename,
+        ?User $versionAuthor = null,
+        ?Carbon $uploadedAt = null
+    ): Document {
+        $uploadedAt ??= now();
         $document = Document::query()->create([
             'folder_id' => $folder?->id,
             'title' => $title,
@@ -220,16 +324,31 @@ class DocumentSearchTest extends TestCase
             'current_version' => 1,
             'created_by' => $creator->id,
         ]);
-        $document->versions()->create([
+        $version = $document->versions()->create([
             'version_number' => 1,
             'original_filename' => $filename,
             'mime_type' => 'application/pdf',
             'size_bytes' => 128,
             'storage_path' => str_replace(' ', '-', strtolower($filename)),
-            'review_status' => 'Aprobado',
-            'created_by' => $creator->id,
+            'review_status' => 'Revisada',
+            'created_by' => ($versionAuthor ?? $creator)->id,
         ]);
+        DB::table('document_versions')
+            ->where('id', $version->id)
+            ->update(['created_at' => $uploadedAt, 'updated_at' => $uploadedAt]);
 
         return $document;
+    }
+
+    private function visibleSearchResults(string $html): string
+    {
+        $visibleHtml = preg_replace(
+            '/<script type="application\/json" id="document-search-index">.*?<\/script>/s',
+            '',
+            $html
+        );
+        $this->assertIsString($visibleHtml);
+
+        return $visibleHtml;
     }
 }

@@ -217,6 +217,7 @@ class TrashAndActivityLogTest extends TestCase
             ->assertRedirect();
         $this->post(route('documents.store'), [
             'title' => 'Política',
+            'comment' => 'Carga inicial de política',
             'file' => UploadedFile::fake()->createWithContent('politica-v1.txt', 'v1'),
         ])->assertRedirect();
 
@@ -225,6 +226,7 @@ class TrashAndActivityLogTest extends TestCase
         $this->post(route('documents.lock', $document))->assertRedirect();
         $this->post(route('documents.unlock', $document))->assertRedirect();
         $this->post(route('documents.versions.store', $document), [
+            'comment' => 'Actualización de política',
             'file' => UploadedFile::fake()->createWithContent('politica-v2.txt', 'v2'),
         ])->assertRedirect();
         $this->post(route('documents.versions.restore', [$document, $versionOne]))->assertRedirect();
@@ -274,7 +276,7 @@ class TrashAndActivityLogTest extends TestCase
             'size_bytes' => strlen($contents),
             'storage_path' => $storagePath,
             'sha256' => hash('sha256', $contents),
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
             'created_by' => $creator->id,
         ]);
 

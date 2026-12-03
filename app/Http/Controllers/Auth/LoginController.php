@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Auth;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\LoginRequest;
 use App\Providers\RouteServiceProvider;
+use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,12 +18,17 @@ class LoginController extends Controller
         return view('auth.login');
     }
 
-    public function store(LoginRequest $request): RedirectResponse
+    public function store(LoginRequest $request, ActivityLogger $activityLogger): RedirectResponse
     {
         $credentials = $request->only('email', 'password');
         $remember = $request->boolean('remember');
 
         if (! Auth::attempt($credentials, $remember)) {
+            $activityLogger->log(
+                'failed_login',
+                "Inicio de sesión rechazado para el correo {$credentials['email']}."
+            );
+
             return back()
                 ->withInput($request->only('email'))
                 ->withErrors([
@@ -35,6 +41,10 @@ class LoginController extends Controller
         $user = $request->user();
 
         if (! $user->is_active) {
+            $activityLogger->log(
+                'failed_login',
+                "Inicio de sesión rechazado para el correo {$credentials['email']}: cuenta desactivada."
+            );
             Auth::logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
