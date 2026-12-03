@@ -4,6 +4,10 @@ return [
 
     'max_upload_size_kb' => (int) env('MAX_UPLOAD_SIZE_KB', 512000),
     'trash_retention_days' => (int) env('TRASH_RETENTION_DAYS', 30),
+    'allowed_upload_extensions' => [
+        'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+        'txt', 'csv', 'png', 'jpg', 'jpeg', 'webp', 'zip',
+    ],
 
     /*
     |--------------------------------------------------------------------------

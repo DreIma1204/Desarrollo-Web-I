@@ -218,6 +218,33 @@ class DocumentLifecycleTest extends TestCase
         $this->assertSame(1, $document->versions()->count());
     }
 
+    public function test_disallowed_upload_extensions_are_rejected_for_documents_and_new_versions(): void
+    {
+        Storage::fake('documents');
+        $editor = User::factory()->create(['role' => UserRole::Editor]);
+
+        $this->actingAs($editor)
+            ->post(route('documents.store'), [
+                'title' => 'Archivo no permitido',
+                'file' => UploadedFile::fake()->createWithContent('malware.exe', 'contenido ejecutable'),
+            ])
+            ->assertSessionHasErrors('file');
+        $this->assertDatabaseCount('documents', 0);
+
+        $this->post(route('documents.store'), [
+            'title' => 'Documento válido',
+            'file' => UploadedFile::fake()->createWithContent('documento.txt', 'contenido válido'),
+        ])->assertRedirect();
+        $document = Document::query()->firstOrFail();
+
+        $this->post(route('documents.versions.store', $document), [
+            'comment' => 'Cambio de prueba',
+            'file' => UploadedFile::fake()->createWithContent('malware.exe', 'contenido ejecutable'),
+        ])->assertSessionHasErrors('file');
+
+        $this->assertSame(1, $document->versions()->count());
+    }
+
     public function test_document_version_metadata_is_immutable_but_review_fields_can_change(): void
     {
         $editor = User::factory()->create(['role' => UserRole::Editor]);

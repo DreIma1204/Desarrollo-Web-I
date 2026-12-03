@@ -120,6 +120,7 @@
             @csrf
             <h2 class="font-semibold text-slate-900">Subir nueva versión</h2>
             <p class="mt-1 text-sm text-slate-500">El archivo anterior se conservará en el historial. Máximo {{ number_format(config('filesystems.max_upload_size_kb') / 1024, 1) }} MB.</p>
+            <p class="mt-1 text-xs text-slate-500">Formatos permitidos: {{ collect(config('filesystems.allowed_upload_extensions', []))->map(fn ($extension) => '.'.strtoupper($extension))->implode(', ') }}.</p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
                 <div>
                     <label for="version-file" class="block text-sm font-medium text-slate-700">Archivo nuevo</label>

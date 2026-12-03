@@ -6,6 +6,7 @@ use App\Models\Document;
 use App\Models\DocumentShare;
 use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
+use App\Services\FolderAccessService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -60,9 +61,16 @@ class DocumentShareController extends Controller
         Request $request,
         Document $document,
         DocumentShare $share,
-        ActivityLogger $activityLogger
+        ActivityLogger $activityLogger,
+        FolderAccessService $access
     ): RedirectResponse {
         abort_unless((int) $share->document_id === (int) $document->id, 404);
+        abort_unless(
+            $access->allows($request->user(), $document->folder, 'edit'),
+            403,
+            'No tienes permiso para revocar enlaces de este documento.'
+        );
+
         $share->update(['revoked_at' => now()]);
         $activityLogger->log('revoke_document_share', "Revocó un enlace temporal de {$document->title}.", $document);
 

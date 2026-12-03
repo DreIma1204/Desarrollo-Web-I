@@ -134,6 +134,7 @@
                 <div data-upload-dropzone class="mt-1 rounded-lg border-2 border-dashed border-slate-300 p-4 transition hover:border-brand-600">
                     <input id="document-file" name="file" type="file" required aria-describedby="document-upload-help document-upload-progress" class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
                     <p id="document-upload-help" class="mt-2 text-xs text-slate-500">También puedes arrastrar un archivo aquí.</p>
+                    <p class="mt-1 text-xs text-slate-500">Formatos permitidos: {{ collect(config('filesystems.allowed_upload_extensions', []))->map(fn ($extension) => '.'.strtoupper($extension))->implode(', ') }}.</p>
                 </div>
                 @error('file')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>

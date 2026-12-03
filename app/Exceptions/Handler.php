@@ -26,6 +26,7 @@ class Handler extends ExceptionHandler
         'documents.versions.restore',
         'documents.lock',
         'documents.unlock',
+        'documents.shares.revoke',
         'trash.documents.destroy',
         'trash.folders.destroy',
         'trash.documents.restore',

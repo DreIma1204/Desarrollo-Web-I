@@ -128,6 +128,38 @@ class PhaseRequirementsTest extends TestCase
         $this->get(route('shares.show', 'x'.str_repeat('y', 63)))->assertStatus(410);
     }
 
+    public function test_editor_without_folder_edit_access_cannot_revoke_a_share_and_attempt_is_logged(): void
+    {
+        Storage::fake('documents');
+        $editor = User::factory()->create(['role' => UserRole::Editor]);
+        $folder = $this->createFolder($editor, 'Solo lectura');
+        $document = $this->createDocument($editor, $folder, 'Contrato', 'contrato.txt', 'contenido');
+        DB::table('folder_role_permissions')->insert([
+            'folder_id' => $folder->id,
+            'role' => UserRole::Editor->value,
+            'access_level' => 'read',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($editor)->post(route('documents.shares.store', $document), [
+            'expires_at' => now()->addDay()->toDateTimeString(),
+        ])->assertRedirect();
+        $share = DocumentShare::query()->firstOrFail();
+
+        $this->post(route('documents.shares.revoke', [$document, $share]))
+            ->assertForbidden();
+
+        $this->assertNull($share->fresh()->revoked_at);
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id' => $editor->id,
+            'action' => 'unauthorized_document_action',
+            'target_type' => Document::class,
+            'target_id' => $document->id,
+            'description' => 'Intento no autorizado de POST en la operación documents.shares.revoke.',
+        ]);
+    }
+
     public function test_api_v1_uses_sanctum_and_returns_only_authorized_documents(): void
     {
         Storage::fake('documents');
