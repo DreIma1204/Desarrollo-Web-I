@@ -80,6 +80,12 @@ The Laravel framework is open-sourced software licensed under the [MIT license](
   búsqueda local no consulta la base de datos por tecla; en bases con muchos registros,
   el tamaño del índice inicial y la búsqueda SQL tradicional con comodín inicial
   pueden requerir optimización adicional.
+- El buscador permite combinar texto con extensión, autor y fechas de carga de la
+  versión vigente. La extensión admite `.pdf` o `pdf`; la fecha final incluye todo el
+  día indicado. Los resultados respetan la papelera y el formulario conserva los filtros.
+- El Administrador puede editar usuarios, cambiar su rol y contraseña, y desactivar o
+  reactivar cuentas sin eliminar su historial. No se permite desactivar la propia cuenta
+  ni dejar al sistema sin un Administrador activo; cada cambio queda en la bitácora.
 - Las versiones nuevas comienzan como `Pendiente`. El rol Revisor y el Administrador
   pueden marcar cada versión como `Pendiente`, `Revisada` o `Con observaciones`, y añadir
   una nota opcional. El cambio queda registrado con el usuario y la fecha en la bitácora.

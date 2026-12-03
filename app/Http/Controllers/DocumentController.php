@@ -8,6 +8,7 @@ use App\Http\Requests\StoreDocumentRequest;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
+use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
@@ -18,9 +19,11 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use RuntimeException;
 use Throwable;
@@ -31,9 +34,21 @@ class DocumentController extends Controller
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
+            'extension' => ['nullable', 'string', 'max:20', 'regex:/\A\.*[A-Za-z0-9]+\z/'],
+            'author_id' => ['nullable', 'integer', Rule::exists('users', 'id')],
+            'fecha_desde' => ['nullable', 'date_format:Y-m-d'],
+            'fecha_hasta' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:fecha_desde'],
         ]);
         $search = trim($filters['q'] ?? '');
-        $searchMode = $search !== '';
+        $extension = isset($filters['extension'])
+            ? strtolower(ltrim($filters['extension'], '.'))
+            : null;
+        $authorId = isset($filters['author_id']) ? (int) $filters['author_id'] : null;
+        $hasDocumentFilters = $extension !== null
+            || $authorId !== null
+            || isset($filters['fecha_desde'])
+            || isset($filters['fecha_hasta']);
+        $searchMode = $search !== '' || $hasDocumentFilters;
         $folder = $request->filled('folder')
             ? Folder::query()->findOrFail($request->query('folder'))
             : null;
@@ -44,15 +59,18 @@ class DocumentController extends Controller
         }
 
         if ($searchMode) {
-            $like = '%'.$search.'%';
-            $folders = Folder::query()
-                ->select(['id', 'name', 'created_by', 'parent_id'])
-                ->where('name', 'like', $like)
-                ->where(fn (Builder $query) => $query->whereNull('parent_id')->orWhereHas('parent'))
-                ->with('creator:id,name')
-                ->orderBy('name')
-                ->paginate(15, ['*'], 'folder_results_page')
-                ->withQueryString();
+            $folders = collect();
+            if ($search !== '' && ! $hasDocumentFilters) {
+                $like = '%'.$search.'%';
+                $folders = Folder::query()
+                    ->select(['id', 'name', 'created_by', 'parent_id'])
+                    ->where('name', 'like', $like)
+                    ->where(fn (Builder $query) => $query->whereNull('parent_id')->orWhereHas('parent'))
+                    ->with('creator:id,name')
+                    ->orderBy('name')
+                    ->paginate(15, ['*'], 'folder_results_page')
+                    ->withQueryString();
+            }
             $documentQuery = Document::query()
                 ->select([
                     'id',
@@ -66,19 +84,31 @@ class DocumentController extends Controller
                     'locked_at',
                     'created_at',
                 ])
-                ->where(function (Builder $query) use ($like) {
-                    $query->where('title', 'like', $like);
-                    $query->orWhere('original_filename', 'like', $like);
-                    $query->orWhereHas('folder', fn (Builder $folderQuery) => $folderQuery->where('name', 'like', $like));
-                })
                 ->where(fn (Builder $query) => $query->whereNull('folder_id')->orWhereHas('folder'))
                 ->with(['folder:id,name', 'creator:id,name', 'lockedBy:id,name'])
                 ->orderBy('title');
+            if ($search !== '') {
+                $like = '%'.$search.'%';
+                $documentQuery->where(function (Builder $query) use ($like) {
+                    $query->where('title', 'like', $like);
+                    $query->orWhere('original_filename', 'like', $like);
+                    $query->orWhereHas('folder', fn (Builder $folderQuery) => $folderQuery->where('name', 'like', $like));
+                });
+            }
+            $this->applyAdvancedFilters(
+                $documentQuery,
+                $extension,
+                $authorId,
+                $filters['fecha_desde'] ?? null,
+                $filters['fecha_hasta'] ?? null
+            );
             $this->addCurrentReviewMetadata($documentQuery);
             $documents = $documentQuery
                 ->paginate(15, ['*'], 'document_results_page')
                 ->withQueryString();
-            $folderRows = $folders->getCollection();
+            $folderRows = $folders instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator
+                ? $folders->getCollection()
+                : $folders;
         } else {
             $folders = $folder
                 ? $folder->children()->select(['id', 'name', 'created_by', 'parent_id'])->with('creator:id,name')->orderBy('name')->get()
@@ -108,6 +138,7 @@ class DocumentController extends Controller
         $searchIndex = $this->buildSearchIndex();
         $folderOptions = $hierarchy->options();
         $folderMoveOptions = $hierarchy->moveOptions($folderOptions);
+        $authorOptions = User::query()->orderBy('name')->get(['id', 'name']);
 
         return view('documents.index', compact(
             'breadcrumbs',
@@ -117,8 +148,10 @@ class DocumentController extends Controller
             'foldersBlockedFromTrash',
             'folderOptions',
             'folderMoveOptions',
+            'authorOptions',
             'search',
             'searchMode',
+            'hasDocumentFilters',
             'searchIndex'
         ));
     }
@@ -420,6 +453,52 @@ class DocumentController extends Controller
         }
 
         return number_format($size, 1).' GB';
+    }
+
+    private function applyAdvancedFilters(
+        Builder|Relation $query,
+        ?string $extension,
+        ?int $authorId,
+        ?string $startDate,
+        ?string $endDate
+    ): void {
+        if ($extension !== null) {
+            $pattern = '%.'.$extension;
+            $query->where(function (Builder $fileQuery) use ($pattern) {
+                $fileQuery->whereRaw('LOWER(documents.original_filename) LIKE ?', [$pattern])
+                    ->orWhereHas('versions', fn (Builder $versionQuery) => $versionQuery
+                        ->whereColumn('document_versions.version_number', 'documents.current_version')
+                        ->whereRaw('LOWER(document_versions.original_filename) LIKE ?', [$pattern]));
+            });
+        }
+
+        if ($authorId !== null) {
+            $query->where(fn (Builder $authorQuery) => $authorQuery
+                ->where('documents.created_by', $authorId)
+                ->orWhereHas('versions', fn (Builder $versionQuery) => $versionQuery
+                    ->whereColumn('document_versions.version_number', 'documents.current_version')
+                    ->where('document_versions.created_by', $authorId)));
+        }
+
+        if ($startDate !== null || $endDate !== null) {
+            $query->whereHas('versions', function (Builder $versionQuery) use ($startDate, $endDate) {
+                $versionQuery->whereColumn('document_versions.version_number', 'documents.current_version');
+                if ($startDate !== null) {
+                    $versionQuery->where(
+                        'document_versions.created_at',
+                        '>=',
+                        Carbon::parse($startDate)->startOfDay()
+                    );
+                }
+                if ($endDate !== null) {
+                    $versionQuery->where(
+                        'document_versions.created_at',
+                        '<=',
+                        Carbon::parse($endDate)->endOfDay()
+                    );
+                }
+            });
+        }
     }
 
     /**

@@ -47,8 +47,51 @@
         </div>
         <div class="flex gap-2">
             <button type="submit" class="rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Buscar</button>
-            <a id="clear-document-search" href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar</a>
+            <a id="clear-document-search" href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar filtros</a>
         </div>
+        <details class="w-full border-t border-slate-100 pt-3" @if ($hasDocumentFilters) open @endif>
+            <summary class="cursor-pointer text-sm font-medium text-brand-800">Filtros avanzados</summary>
+            <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div>
+                    <label for="filter-extension" class="block text-sm font-medium text-slate-700">Extensión</label>
+                    <input id="filter-extension" name="extension" value="{{ request()->query('extension') }}" maxlength="20" placeholder="Ej. pdf o .pdf" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+                    <p class="mt-1 text-xs text-slate-500">Escribe el tipo de archivo, con o sin punto.</p>
+                    @error('extension')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="filter-author" class="block text-sm font-medium text-slate-700">Autor</label>
+                    <select id="filter-author" name="author_id" class="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm">
+                        <option value="">Cualquier autor</option>
+                        @foreach ($authorOptions as $author)
+                            <option value="{{ $author->id }}" @selected((string) request()->query('author_id') === (string) $author->id)>{{ $author->name }}</option>
+                        @endforeach
+                    </select>
+                    @error('author_id')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="filter-date-from" class="block text-sm font-medium text-slate-700">Desde</label>
+                    <input id="filter-date-from" name="fecha_desde" type="date" value="{{ request()->query('fecha_desde') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+                    @error('fecha_desde')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+                <div>
+                    <label for="filter-date-to" class="block text-sm font-medium text-slate-700">Hasta</label>
+                    <input id="filter-date-to" name="fecha_hasta" type="date" value="{{ request()->query('fecha_hasta') }}" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
+                    @error('fecha_hasta')
+                        <p class="mt-1 text-xs text-red-600">{{ $message }}</p>
+                    @enderror
+                </div>
+            </div>
+            <div class="mt-4 flex flex-wrap gap-2">
+                <button type="submit" class="rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Aplicar filtros</button>
+                <a href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar filtros</a>
+            </div>
+        </details>
     </form>
 
     <section id="live-search-results" class="mt-6 hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-live="polite">
@@ -296,6 +339,9 @@
             const browseContent = document.getElementById('documents-browse-content');
             const searchIndex = JSON.parse(document.getElementById('document-search-index').textContent);
             const maxVisibleResults = 40;
+            const hasDocumentFilters = @json($hasDocumentFilters);
+
+            if (hasDocumentFilters) return;
 
             const actionClass = 'inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50';
 
