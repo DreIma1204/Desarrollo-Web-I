@@ -3,23 +3,23 @@
 namespace App\Http\Controllers;
 
 use App\Models\Document;
-use App\Models\DocumentVersion;
 use App\Models\Folder;
 use App\Models\User;
 use App\Services\ActivityLogger;
+use App\Services\DocumentStorageCleanupService;
+use Carbon\CarbonInterface;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\View\View;
-use RuntimeException;
 use Illuminate\Support\Str;
+use Illuminate\View\View;
 
 class TrashController extends Controller
 {
     public function index(): View
     {
+        $retentionDays = max(0, (int) config('filesystems.trash_retention_days', 30));
         $documents = Document::onlyTrashed()
             ->with(['creator', 'deletedBy', 'lockedBy'])
             ->orderByDesc('deleted_at')
@@ -29,6 +29,20 @@ class TrashController extends Controller
             ->with(['creator', 'deletedBy'])
             ->orderByDesc('deleted_at')
             ->paginate(10, ['*'], 'folder_page');
+
+        foreach ($documents as $document) {
+            $document->setAttribute(
+                'retention_days_left',
+                $this->retentionDaysRemaining($document->deleted_at, $retentionDays)
+            );
+        }
+
+        foreach ($folders as $folder) {
+            $folder->setAttribute(
+                'retention_days_left',
+                $this->retentionDaysRemaining($folder->deleted_at, $retentionDays)
+            );
+        }
 
         $parentIds = $documents->pluck('folder_id')
             ->merge($folders->pluck('parent_id'))
@@ -41,7 +55,7 @@ class TrashController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
-        return view('trash.index', compact('documents', 'folders', 'trashedParentIds'));
+        return view('trash.index', compact('documents', 'folders', 'trashedParentIds', 'retentionDays'));
     }
 
     public function destroyDocument(Document $document, Request $request, ActivityLogger $activityLogger): RedirectResponse
@@ -113,38 +127,44 @@ class TrashController extends Controller
         return back()->with('status', 'La carpeta y su contenido se restauraron correctamente.');
     }
 
-    public function forceDeleteDocument(Document $document, ActivityLogger $activityLogger): RedirectResponse
-    {
+    public function forceDeleteDocument(
+        Document $document,
+        ActivityLogger $activityLogger,
+        DocumentStorageCleanupService $storageCleanup
+    ): RedirectResponse {
         abort_unless($document->trashed(), 404);
 
-        $paths = DB::transaction(function () use ($document, $activityLogger) {
+        $paths = DB::transaction(function () use ($document, $activityLogger, $storageCleanup) {
             $document = Document::withTrashed()->lockForUpdate()->findOrFail($document->id);
             abort_unless($document->trashed(), 404);
 
-            $paths = $this->documentStoragePaths($document);
+            $paths = $storageCleanup->pathsFor($document);
             $activityLogger->log('force_delete_document', "Eliminó definitivamente el documento {$document->title}.", $document);
             $document->forceDelete();
 
             return $paths;
         });
 
-        $this->purgeUnreferencedFiles($paths);
+        $storageCleanup->deleteUnreferenced($paths);
 
         return back()->with('status', 'El documento se eliminó definitivamente.');
     }
 
-    public function forceDeleteFolder(Folder $folder, ActivityLogger $activityLogger): RedirectResponse
-    {
+    public function forceDeleteFolder(
+        Folder $folder,
+        ActivityLogger $activityLogger,
+        DocumentStorageCleanupService $storageCleanup
+    ): RedirectResponse {
         abort_unless($folder->trashed(), 404);
 
-        $paths = DB::transaction(function () use ($folder, $activityLogger) {
+        $paths = DB::transaction(function () use ($folder, $activityLogger, $storageCleanup) {
             $folder = Folder::withTrashed()->lockForUpdate()->findOrFail($folder->id);
             abort_unless($folder->trashed(), 404);
 
-            return $this->forceDeleteFolderTree($folder, $activityLogger);
+            return $this->forceDeleteFolderTree($folder, $activityLogger, $storageCleanup);
         });
 
-        $this->purgeUnreferencedFiles($paths);
+        $storageCleanup->deleteUnreferenced($paths);
 
         return back()->with('status', 'La carpeta y su contenido se eliminaron definitivamente.');
     }
@@ -197,8 +217,7 @@ class TrashController extends Controller
         int $deletionOwnerId,
         ?string $trashBatchId,
         ActivityLogger $activityLogger
-    ): void
-    {
+    ): void {
         $folder->update([
             'deleted_by' => null,
             'trash_batch_id' => null,
@@ -285,16 +304,19 @@ class TrashController extends Controller
     /**
      * @return array<int, string>
      */
-    private function forceDeleteFolderTree(Folder $folder, ActivityLogger $activityLogger): array
-    {
+    private function forceDeleteFolderTree(
+        Folder $folder,
+        ActivityLogger $activityLogger,
+        DocumentStorageCleanupService $storageCleanup
+    ): array {
         $paths = [];
 
         foreach ($folder->children()->withTrashed()->get() as $child) {
-            $paths = array_merge($paths, $this->forceDeleteFolderTree($child, $activityLogger));
+            $paths = array_merge($paths, $this->forceDeleteFolderTree($child, $activityLogger, $storageCleanup));
         }
 
         foreach ($folder->documents()->withTrashed()->get() as $document) {
-            $paths = array_merge($paths, $this->documentStoragePaths($document));
+            $paths = array_merge($paths, $storageCleanup->pathsFor($document));
             $activityLogger->log('force_delete_document', "Eliminó definitivamente el documento {$document->title} con su carpeta.", $document);
             $document->forceDelete();
         }
@@ -305,39 +327,10 @@ class TrashController extends Controller
         return $paths;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    private function documentStoragePaths(Document $document): array
+    private function retentionDaysRemaining(CarbonInterface $deletedAt, int $retentionDays): int
     {
-        return $document->versions()
-            ->pluck('storage_path')
-            ->push($document->storage_path)
-            ->filter()
-            ->unique()
-            ->values()
-            ->all();
-    }
+        $secondsRemaining = now()->diffInSeconds($deletedAt->copy()->addDays($retentionDays), false);
 
-    /**
-     * @param  array<int, string>  $paths
-     */
-    private function purgeUnreferencedFiles(array $paths): void
-    {
-        foreach (array_unique($paths) as $path) {
-            abort_unless(
-                preg_match('/\A[a-zA-Z0-9._-]+\z/', $path) === 1 && ! str_contains($path, '..'),
-                500,
-                'Se encontró una ruta de almacenamiento no válida durante la eliminación.'
-            );
-
-            $stillReferenced = Document::withTrashed()->where('storage_path', $path)->exists()
-                || DocumentVersion::query()->where('storage_path', $path)->exists();
-
-            if (! $stillReferenced && Storage::disk('documents')->exists($path)
-                && ! Storage::disk('documents')->delete($path)) {
-                throw new RuntimeException("No se pudo borrar el archivo almacenado: {$path}");
-            }
-        }
+        return max(0, (int) ceil($secondsRemaining / 86400));
     }
 }

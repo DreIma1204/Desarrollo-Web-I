@@ -3,6 +3,7 @@
 return [
 
     'max_upload_size_kb' => (int) env('MAX_UPLOAD_SIZE_KB', 512000),
+    'trash_retention_days' => (int) env('TRASH_RETENTION_DAYS', 30),
 
     /*
     |--------------------------------------------------------------------------
