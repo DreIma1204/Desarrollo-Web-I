@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use LogicException;
 
 class DocumentVersion extends Model
@@ -19,6 +20,7 @@ class DocumentVersion extends Model
         'size_bytes',
         'storage_path',
         'sha256',
+        'content_text',
         'comment',
         'review_status',
         'review_comment',
@@ -64,6 +66,11 @@ class DocumentVersion extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function comments(): HasMany
+    {
+        return $this->hasMany(DocumentComment::class);
     }
 
     public function readableSize(): string

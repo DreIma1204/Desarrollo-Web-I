@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Models\Document;
 use App\Services\ActivityLogger;
 use App\Services\DocumentLockService;
+use App\Services\DocumentNotificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 
@@ -13,7 +15,8 @@ class DocumentLockController extends Controller
     public function lock(
         Document $document,
         ActivityLogger $activityLogger,
-        DocumentLockService $locks
+        DocumentLockService $locks,
+        DocumentNotificationService $notifications
     ): RedirectResponse {
         DB::transaction(function () use ($activityLogger, $document, $locks) {
             $lockedDocument = Document::query()->lockForUpdate()->findOrFail($document->id);
@@ -35,6 +38,13 @@ class DocumentLockController extends Controller
                 $activityLogger->log('lock_document', "Bloqueó el documento {$lockedDocument->title} para edición.", $lockedDocument);
             }
         });
+        $notifications->notifyRoles(
+            [UserRole::Administrador, UserRole::Editor],
+            request()->user(),
+            'Documento bloqueado',
+            "{$document->title} fue bloqueado para edición.",
+            route('documents.versions.index', $document)
+        );
 
         return back()->with('status', 'El documento quedó bloqueado para edición.');
     }
@@ -42,7 +52,8 @@ class DocumentLockController extends Controller
     public function unlock(
         Document $document,
         ActivityLogger $activityLogger,
-        DocumentLockService $locks
+        DocumentLockService $locks,
+        DocumentNotificationService $notifications
     ): RedirectResponse {
         DB::transaction(function () use ($activityLogger, $document, $locks) {
             $lockedDocument = Document::query()->lockForUpdate()->findOrFail($document->id);
@@ -71,6 +82,13 @@ class DocumentLockController extends Controller
                 );
             }
         });
+        $notifications->notifyRoles(
+            [UserRole::Administrador, UserRole::Editor],
+            request()->user(),
+            'Documento desbloqueado',
+            "{$document->title} fue desbloqueado.",
+            route('documents.versions.index', $document)
+        );
 
         return back()->with('status', 'El documento quedó desbloqueado.');
     }

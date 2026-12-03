@@ -48,15 +48,85 @@
         @endif
     </div>
 
+    @if (auth()->user()->canManageDocuments())
+        @if (session('share_url'))
+            <div class="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4" role="status">
+                <p class="text-sm font-semibold text-emerald-900">Enlace copiable, mostrado una sola vez:</p>
+                <input aria-label="Enlace compartido temporal" readonly value="{{ session('share_url') }}" onclick="this.select()" class="mt-2 w-full rounded-lg border border-emerald-300 bg-white px-3 py-2 text-sm">
+            </div>
+        @endif
+        <div class="mt-4 flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4">
+            <form method="POST" action="{{ route('documents.shares.store', $document) }}" class="flex flex-wrap items-end gap-3">
+                @csrf
+                <div>
+                    <label for="share-version" class="block text-xs font-medium">Versión a compartir</label>
+                    <select id="share-version" name="version_id" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                        <option value="">Versión vigente</option>
+                        @foreach ($versions as $version)
+                            <option value="{{ $version->id }}">v{{ $version->version_number }}</option>
+                        @endforeach
+                    </select>
+                </div>
+                <div>
+                    <label for="share-expiry" class="block text-xs font-medium">Vence el</label>
+                    <input id="share-expiry" type="datetime-local" name="expires_at" required value="{{ now()->addDay()->format('Y-m-d\TH:i') }}" min="{{ now()->format('Y-m-d\TH:i') }}" max="{{ now()->addDays(30)->format('Y-m-d\TH:i') }}" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                </div>
+                <button class="rounded-lg bg-brand-800 px-3 py-2 text-sm font-medium text-white">Crear enlace temporal</button>
+            </form>
+        </div>
+        @if ($shares->isNotEmpty())
+            <section class="mt-4 rounded-xl border border-slate-200 bg-white p-4">
+                <h2 class="font-semibold">Enlaces emitidos</h2>
+                <ul class="mt-2 divide-y divide-slate-100">
+                    @foreach ($shares as $share)
+                        <li class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                            <span>Vence {{ $share->expires_at->format('d/m/Y H:i') }} · {{ $share->revoked_at ? 'Revocado' : ($share->expires_at->isPast() ? 'Vencido' : 'Activo') }}</span>
+                            @if (! $share->revoked_at && ! $share->expires_at->isPast())
+                                <form method="POST" action="{{ route('documents.shares.revoke', [$document, $share]) }}">
+                                    @csrf
+                                    <button class="text-red-700 underline">Revocar</button>
+                                </form>
+                            @endif
+                        </li>
+                    @endforeach
+                </ul>
+            </section>
+        @endif
+    @endif
+    @if (auth()->user()->canReviewDocuments())
+        <form method="GET" action="{{ route('documents.compare', $document) }}" class="mt-4 flex flex-wrap items-end gap-2 rounded-xl border border-slate-200 bg-white p-4">
+            <div>
+                <label for="compare-from" class="block text-xs font-medium">Comparar versión</label>
+                <select id="compare-from" name="from" required class="mt-1 rounded-lg border border-slate-300 px-2 py-2 text-sm">
+                    @foreach ($versions as $version)
+                        <option value="{{ $version->id }}">v{{ $version->version_number }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label for="compare-to" class="block text-xs font-medium">con</label>
+                <select id="compare-to" name="to" required class="mt-1 rounded-lg border border-slate-300 px-2 py-2 text-sm">
+                    @foreach ($versions as $version)
+                        <option value="{{ $version->id }}" @selected($version->version_number === $document->current_version)>v{{ $version->version_number }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <button class="rounded-lg border border-slate-300 px-3 py-2 text-sm">Comparar</button>
+        </form>
+    @endif
+
     @if (auth()->user()->canManageDocuments() && ! $document->isLockedByAnotherUser(auth()->user()))
-        <form id="upload-version" method="POST" action="{{ route('documents.versions.store', $document) }}" enctype="multipart/form-data" class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <form id="upload-version" method="POST" action="{{ route('documents.versions.store', $document) }}" enctype="multipart/form-data" data-version-upload class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             @csrf
             <h2 class="font-semibold text-slate-900">Subir nueva versión</h2>
             <p class="mt-1 text-sm text-slate-500">El archivo anterior se conservará en el historial. Máximo {{ number_format(config('filesystems.max_upload_size_kb') / 1024, 1) }} MB.</p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
                 <div>
                     <label for="version-file" class="block text-sm font-medium text-slate-700">Archivo nuevo</label>
-                    <input id="version-file" name="file" type="file" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
+                    <div data-upload-dropzone class="mt-1 rounded-lg border-2 border-dashed border-slate-300 p-4 transition hover:border-brand-600">
+                        <input id="version-file" name="file" type="file" required aria-describedby="version-upload-help version-upload-progress" class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
+                        <p id="version-upload-help" class="mt-2 text-xs text-slate-500">También puedes arrastrar un archivo aquí.</p>
+                    </div>
                     @error('file')
                         <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                     @enderror
@@ -70,6 +140,8 @@
                 </div>
             </div>
             <button type="submit" class="mt-4 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Guardar nueva versión</button>
+            <progress id="version-upload-progress" max="100" value="0" aria-label="Progreso de carga" class="mt-3 hidden w-full accent-sky-700"></progress>
+            <p data-upload-status role="status" aria-live="polite" class="mt-1 hidden text-sm text-slate-600"></p>
         </form>
     @elseif ($document->isLockedByAnotherUser(auth()->user()))
         <p class="mt-6 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -114,6 +186,13 @@
                                 @if ($version->reviewer)
                                     <p class="mt-1 text-xs text-slate-500">Revisión por {{ $version->reviewer->name }} · {{ $version->reviewed_at?->format('d/m/Y H:i') }}</p>
                                 @endif
+                                @if ($version->comments->isNotEmpty())
+                                    <ul class="mt-3 space-y-2 border-l-2 border-slate-200 pl-3">
+                                        @foreach ($version->comments as $comment)
+                                            <li class="text-xs text-slate-700"><span class="font-semibold">{{ $comment->user->name }}:</span> {{ $comment->body }} <span class="text-slate-400">· {{ $comment->created_at->format('d/m/Y H:i') }}</span></li>
+                                        @endforeach
+                                    </ul>
+                                @endif
                                 @if (auth()->user()->canReviewDocuments())
                                     <form method="POST" action="{{ route('documents.versions.review', [$document, $version]) }}" class="mt-3 min-w-56 space-y-2">
                                         @csrf
@@ -132,6 +211,15 @@
                                             <p class="text-xs text-red-600">{{ $message }}</p>
                                         @enderror
                                         <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white hover:bg-brand-700">Guardar revisión</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('documents.versions.comments.store', [$document, $version]) }}" class="mt-3 space-y-2">
+                                        @csrf
+                                        <label for="version-comment-{{ $version->id }}" class="block text-xs font-medium text-slate-700">Comentario / mención</label>
+                                        <textarea id="version-comment-{{ $version->id }}" name="body" required minlength="2" maxlength="4000" rows="2" placeholder="Usa @nombre-apellido para mencionar a alguien" class="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs"></textarea>
+                                        @error('body')
+                                            <p class="text-xs text-red-600">{{ $message }}</p>
+                                        @enderror
+                                        <button class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium">Agregar comentario</button>
                                     </form>
                                 @endif
                             </td>
@@ -161,4 +249,59 @@
             </table>
         </div>
     </section>
+    <script>
+        (() => {
+            const form = document.querySelector('[data-version-upload]');
+            if (!form) return;
+            const input = form.querySelector('input[type="file"]');
+            const dropzone = form.querySelector('[data-upload-dropzone]');
+            const progress = form.querySelector('progress');
+            const status = form.querySelector('[data-upload-status]');
+            dropzone.addEventListener('dragover', (event) => {
+                event.preventDefault();
+                dropzone.classList.add('border-brand-600', 'bg-brand-50');
+            });
+            dropzone.addEventListener('dragleave', () => dropzone.classList.remove('border-brand-600', 'bg-brand-50'));
+            dropzone.addEventListener('drop', (event) => {
+                event.preventDefault();
+                dropzone.classList.remove('border-brand-600', 'bg-brand-50');
+                if (!event.dataTransfer.files.length) return;
+                const transfer = new DataTransfer();
+                transfer.items.add(event.dataTransfer.files[0]);
+                input.files = transfer.files;
+            });
+            form.addEventListener('submit', (event) => {
+                if (!input.files.length || !window.XMLHttpRequest) return;
+                event.preventDefault();
+                const button = form.querySelector('button[type="submit"]');
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', form.action);
+                xhr.upload.addEventListener('progress', (progressEvent) => {
+                    if (!progressEvent.lengthComputable) return;
+                    progress.value = Math.round(progressEvent.loaded / progressEvent.total * 100);
+                    progress.classList.remove('hidden');
+                    status.classList.remove('hidden');
+                    status.textContent = `Cargando: ${progress.value}%`;
+                });
+                xhr.addEventListener('load', () => {
+                    if (xhr.status >= 200 && xhr.status < 400 && xhr.responseURL) {
+                        window.location.assign(xhr.responseURL);
+                        return;
+                    }
+                    status.textContent = 'No se pudo completar la carga. Revisa el archivo e inténtalo de nuevo.';
+                    status.classList.add('text-red-700');
+                    button.disabled = false;
+                });
+                xhr.addEventListener('error', () => {
+                    status.textContent = 'Error de conexión durante la carga. Inténtalo de nuevo.';
+                    status.classList.add('text-red-700');
+                    button.disabled = false;
+                });
+                button.disabled = true;
+                status.classList.remove('hidden');
+                status.textContent = 'Preparando carga…';
+                xhr.send(new FormData(form));
+            });
+        })();
+    </script>
 @endsection

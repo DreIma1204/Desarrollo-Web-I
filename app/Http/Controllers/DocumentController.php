@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\MoveDocumentRequest;
 use App\Http\Requests\RenameDocumentRequest;
 use App\Http\Requests\StoreDocumentRequest;
+use App\Enums\UserRole;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
@@ -13,6 +14,9 @@ use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
 use App\Services\DocumentLockService;
+use App\Services\DocumentTextIndexer;
+use App\Services\DocumentNotificationService;
+use App\Services\FolderAccessService;
 use App\Services\FolderHierarchy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -30,7 +34,7 @@ use Throwable;
 
 class DocumentController extends Controller
 {
-    public function index(Request $request, FolderHierarchy $hierarchy): View
+    public function index(Request $request, FolderHierarchy $hierarchy, FolderAccessService $access): View
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
@@ -64,9 +68,11 @@ class DocumentController extends Controller
                 $like = '%'.$search.'%';
                 $folders = Folder::query()
                     ->select(['id', 'name', 'created_by', 'parent_id'])
-                    ->where('name', 'like', $like)
+                    ->where(fn (Builder $query) => $query
+                        ->where('name', 'like', $like)
+                        ->orWhereHas('tags', fn (Builder $tagQuery) => $tagQuery->where('name', 'like', $like)))
                     ->where(fn (Builder $query) => $query->whereNull('parent_id')->orWhereHas('parent'))
-                    ->with('creator:id,name')
+                    ->with(['creator:id,name', 'tags:id,name'])
                     ->orderBy('name')
                     ->paginate(15, ['*'], 'folder_results_page')
                     ->withQueryString();
@@ -85,7 +91,7 @@ class DocumentController extends Controller
                     'created_at',
                 ])
                 ->where(fn (Builder $query) => $query->whereNull('folder_id')->orWhereHas('folder'))
-                ->with(['folder:id,name', 'creator:id,name', 'lockedBy:id,name'])
+                ->with(['folder:id,name', 'creator:id,name', 'lockedBy:id,name', 'tags:id,name'])
                 ->orderBy('title');
             if ($search !== '') {
                 $like = '%'.$search.'%';
@@ -93,6 +99,10 @@ class DocumentController extends Controller
                     $query->where('title', 'like', $like);
                     $query->orWhere('original_filename', 'like', $like);
                     $query->orWhereHas('folder', fn (Builder $folderQuery) => $folderQuery->where('name', 'like', $like));
+                    $query->orWhereHas('tags', fn (Builder $tagQuery) => $tagQuery->where('name', 'like', $like));
+                    $query->orWhereHas('versions', fn (Builder $versionQuery) => $versionQuery
+                        ->whereColumn('document_versions.version_number', 'documents.current_version')
+                        ->where('document_versions.content_text', 'like', $like));
                 });
             }
             $this->applyAdvancedFilters(
@@ -111,8 +121,8 @@ class DocumentController extends Controller
                 : $folders;
         } else {
             $folders = $folder
-                ? $folder->children()->select(['id', 'name', 'created_by', 'parent_id'])->with('creator:id,name')->orderBy('name')->get()
-                : Folder::query()->select(['id', 'name', 'created_by', 'parent_id'])->whereNull('parent_id')->with('creator:id,name')->orderBy('name')->get();
+                ? $folder->children()->select(['id', 'name', 'created_by', 'parent_id'])->with(['creator:id,name', 'tags:id,name'])->orderBy('name')->get()
+                : Folder::query()->select(['id', 'name', 'created_by', 'parent_id'])->whereNull('parent_id')->with(['creator:id,name', 'tags:id,name'])->orderBy('name')->get();
             $documentQuery = $folder
                 ? $folder->documents()
                 : Document::query()->whereNull('folder_id');
@@ -129,9 +139,29 @@ class DocumentController extends Controller
                 'created_at',
             ]);
             $this->addCurrentReviewMetadata($documentQuery);
-            $documentQuery->with(['creator:id,name', 'lockedBy:id,name']);
+            $documentQuery->with(['creator:id,name', 'lockedBy:id,name', 'tags:id,name']);
             $documents = $documentQuery->latest()->get();
             $folderRows = $folders;
+        }
+
+        $visibleFolders = $folderRows->filter(
+            fn (Folder $candidate) => $access->allows($request->user(), $candidate, 'read')
+        )->values();
+        if ($folders instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator) {
+            $folders->setCollection($visibleFolders);
+        } else {
+            $folders = $visibleFolders;
+        }
+        $folderRows = $visibleFolders;
+
+        if ($documents instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator) {
+            $documents->setCollection($documents->getCollection()
+                ->filter(fn (Document $document) => $access->allows($request->user(), $document->folder, 'read'))
+                ->values());
+        } else {
+            $documents = $documents
+                ->filter(fn (Document $document) => $access->allows($request->user(), $document->folder, 'read'))
+                ->values();
         }
 
         $foldersBlockedFromTrash = $this->foldersBlockedFromTrash($folderRows, $request);
@@ -139,6 +169,11 @@ class DocumentController extends Controller
         $folderOptions = $hierarchy->options();
         $folderMoveOptions = $hierarchy->moveOptions($folderOptions);
         $authorOptions = User::query()->orderBy('name')->get(['id', 'name']);
+        $folderPermissionsById = DB::table('folder_role_permissions')
+            ->whereIn('folder_id', $folderRows->pluck('id'))
+            ->get()
+            ->groupBy('folder_id');
+        $roles = UserRole::cases();
 
         return view('documents.index', compact(
             'breadcrumbs',
@@ -152,7 +187,9 @@ class DocumentController extends Controller
             'search',
             'searchMode',
             'hasDocumentFilters',
-            'searchIndex'
+            'searchIndex',
+            'folderPermissionsById',
+            'roles'
         ));
     }
 
@@ -168,15 +205,21 @@ class DocumentController extends Controller
 
         $like = '%'.$search.'%';
 
+        $access = app(FolderAccessService::class);
         $folders = Folder::query()
             ->select(['id', 'name'])
-            ->where('name', 'like', $like)
+            ->where(fn (Builder $query) => $query
+                ->where('name', 'like', $like)
+                ->orWhereHas('tags', fn (Builder $tagQuery) => $tagQuery->where('name', 'like', $like)))
+            ->with('tags:id,name')
             ->where(fn (Builder $query) => $query->whereNull('parent_id')->orWhereHas('parent'))
             ->orderBy('name')
-            ->limit(8)
             ->get()
+            ->filter(fn (Folder $folder) => $access->allows($request->user(), $folder, 'read'))
+            ->take(8)
             ->map(fn (Folder $folder) => [
                 'name' => $folder->name,
+                'tags' => $folder->tags->pluck('name'),
                 'url' => route('documents.index', ['folder' => $folder->id]),
             ])
             ->values();
@@ -187,16 +230,23 @@ class DocumentController extends Controller
                 $query->where('title', 'like', $like);
                 $query->orWhere('original_filename', 'like', $like);
                 $query->orWhereHas('folder', fn (Builder $folderQuery) => $folderQuery->where('name', 'like', $like));
+                $query->orWhereHas('tags', fn (Builder $tagQuery) => $tagQuery->where('name', 'like', $like));
+                $query->orWhereHas('versions', fn (Builder $versionQuery) => $versionQuery
+                    ->whereColumn('document_versions.version_number', 'documents.current_version')
+                    ->where('document_versions.content_text', 'like', $like));
             })
             ->where(fn (Builder $query) => $query->whereNull('folder_id')->orWhereHas('folder'))
-            ->with('folder:id,name')
+            ->with(['folder:id,name', 'tags:id,name'])
             ->orderBy('title')
-            ->limit(12);
+            ;
 
         $documentQuery->addSelect(['original_filename', 'size_bytes', 'current_version']);
         $this->addCurrentReviewMetadata($documentQuery);
 
-        $documents = $documentQuery->get()->map(function (Document $document) {
+        $documents = $documentQuery->get()
+            ->filter(fn (Document $document) => $access->allows($request->user(), $document->folder, 'read'))
+            ->take(12)
+            ->map(function (Document $document) {
             return [
                 'title' => $document->title,
                 'filename' => $document->original_filename,
@@ -205,6 +255,7 @@ class DocumentController extends Controller
                 'version' => (int) $document->current_version,
                 'review_status' => $document->current_review_status,
                 'review_comment' => $document->current_review_comment,
+                'tags' => $document->tags->pluck('name'),
                 'actions' => [
                     'preview' => route('documents.preview', $document),
                     'download' => route('documents.download', $document),
@@ -222,7 +273,9 @@ class DocumentController extends Controller
     public function store(
         StoreDocumentRequest $request,
         ActivityLogger $activityLogger,
-        DocumentIntegrityService $integrity
+        DocumentIntegrityService $integrity,
+        DocumentTextIndexer $textIndexer,
+        DocumentNotificationService $notifications
     ): RedirectResponse {
         $data = $request->validated();
         $file = $request->file('file');
@@ -234,7 +287,8 @@ class DocumentController extends Controller
         }
 
         try {
-            DB::transaction(function () use ($activityLogger, $data, $file, $sha256, $storagePath, $request) {
+            $contentText = $textIndexer->extract($file->getClientOriginalName(), $storagePath);
+            $document = DB::transaction(function () use ($activityLogger, $contentText, $data, $file, $sha256, $storagePath, $request) {
                 if (! empty($data['folder_id'])) {
                     Folder::query()->lockForUpdate()->findOrFail($data['folder_id']);
                 }
@@ -258,16 +312,25 @@ class DocumentController extends Controller
                     'storage_path' => $storagePath,
                     'sha256' => $sha256,
                     'comment' => $data['comment'] ?? 'Versión inicial',
+                    'content_text' => $contentText,
                     'created_by' => $request->user()->id,
                 ]);
 
                 $activityLogger->log('upload_document', "Subió el documento {$document->title} (v1).", $document);
+                return $document;
             });
         } catch (Throwable $exception) {
             Storage::disk('documents')->delete($storagePath);
 
             throw $exception;
         }
+        $notifications->notifyRoles(
+            [UserRole::Administrador, UserRole::Revisor],
+            $request->user(),
+            'Nuevo documento disponible',
+            "Se cargó {$document->title} v1 para revisión.",
+            route('documents.versions.index', $document)
+        );
 
         return redirect()
             ->route('documents.index', array_filter(['folder' => $data['folder_id'] ?? null]))
@@ -306,10 +369,12 @@ class DocumentController extends Controller
         MoveDocumentRequest $request,
         Document $document,
         ActivityLogger $activityLogger,
-        DocumentLockService $locks
+        DocumentLockService $locks,
+        FolderAccessService $access
     ): RedirectResponse {
         $data = $request->validated();
         $destinationId = $data['folder_id'] ?? null;
+        abort_unless($access->allowsFolderId($request->user(), $destinationId === null ? null : (int) $destinationId, 'edit'), 403);
 
         DB::transaction(function () use (
             $activityLogger,
@@ -347,11 +412,14 @@ class DocumentController extends Controller
             ->with('status', 'El documento se movió correctamente.');
     }
 
-    public function download(Document $document, DocumentFileService $files)
+    public function download(Document $document, DocumentFileService $files, ActivityLogger $activityLogger)
     {
         [$storagePath, $filename] = $this->fileForUser($document);
 
-        return $files->download($storagePath, $filename);
+        $response = $files->download($storagePath, $filename);
+        $activityLogger->log('download_document', "Descargó {$filename} del documento {$document->title}.", $document);
+
+        return $response;
     }
 
     public function preview(
@@ -506,8 +574,11 @@ class DocumentController extends Controller
      */
     private function buildSearchIndex(): array
     {
+        $access = app(FolderAccessService::class);
+        $user = request()->user();
         $folders = Folder::query()
             ->select(['id', 'name', 'parent_id'])
+            ->with('tags:id,name')
             ->orderBy('id')
             ->get()
             ->keyBy('id');
@@ -546,7 +617,7 @@ class DocumentController extends Controller
         $index = [];
         foreach ($folders as $folder) {
             $folderId = (int) $folder->id;
-            if (! isset($folderPaths[$folderId])) {
+            if (! isset($folderPaths[$folderId]) || ! $access->allows($user, $folder, 'read')) {
                 continue;
             }
 
@@ -554,6 +625,7 @@ class DocumentController extends Controller
                 'id' => $folderId,
                 'type' => 'folder',
                 'title' => $folder->name,
+                'tags' => $folder->tags->pluck('name')->implode(' '),
                 'original_filename' => null,
                 'folder_path' => $folderPaths[$folderId],
                 'current_version' => null,
@@ -575,11 +647,13 @@ class DocumentController extends Controller
             'size_bytes',
             'current_version',
         ]);
+        $documentQuery->with(['folder:id,name', 'tags:id,name']);
         $this->addCurrentReviewMetadata($documentQuery);
 
         foreach ($documentQuery->orderBy('title')->get() as $document) {
             $folderId = $document->folder_id === null ? null : (int) $document->folder_id;
-            if ($folderId !== null && ! isset($folderPaths[$folderId])) {
+            if (($folderId !== null && ! isset($folderPaths[$folderId]))
+                || ! $access->allows($user, $document->folder, 'read')) {
                 continue;
             }
 
@@ -590,11 +664,13 @@ class DocumentController extends Controller
                 'type' => 'document',
                 'title' => $document->title,
                 'original_filename' => $document->original_filename,
+                'tags' => $document->tags->pluck('name')->implode(' '),
                 'folder_path' => $folderId === null ? 'Carpeta raíz' : $folderPaths[$folderId],
                 'current_version' => (int) $document->current_version,
                 'size_formatted' => $this->readableSize((int) $document->size_bytes),
                 'review_status' => $document->current_review_status,
                 'review_comment' => $document->current_review_comment,
+                'tags' => $document->tags->pluck('name')->implode(' '),
                 'urls' => [
                     'preview' => route('documents.preview', $documentId),
                     'download' => route('documents.download', $documentId),

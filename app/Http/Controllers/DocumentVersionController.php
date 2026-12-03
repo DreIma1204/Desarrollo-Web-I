@@ -2,15 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Http\Requests\ReviewDocumentVersionRequest;
 use App\Http\Requests\StoreDocumentVersionRequest;
 use App\Models\Document;
 use App\Models\DocumentVersion;
+use App\Models\DocumentShare;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
 use App\Services\DocumentLockService;
+use App\Services\DocumentTextIndexer;
+use App\Services\DocumentNotificationService;
 use App\Services\FolderHierarchy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
@@ -21,15 +25,17 @@ use Throwable;
 
 class DocumentVersionController extends Controller
 {
-    public function index(Document $document, FolderHierarchy $hierarchy): View
+    public function index(Document $document, FolderHierarchy $hierarchy, ActivityLogger $activityLogger): View
     {
+        $activityLogger->log('view_document_history', "Consultó el historial de {$document->title}.", $document);
         $versions = $document->versions()
-            ->with(['creator', 'reviewer'])
+            ->with(['creator', 'reviewer', 'comments.user'])
             ->orderByDesc('version_number')
             ->get();
         $folderOptions = $hierarchy->options();
+        $shares = DocumentShare::query()->where('document_id', $document->id)->latest()->get();
 
-        return view('documents.versions', compact('document', 'versions', 'folderOptions'));
+        return view('documents.versions', compact('document', 'versions', 'folderOptions', 'shares'));
     }
 
     public function store(
@@ -37,7 +43,9 @@ class DocumentVersionController extends Controller
         Document $document,
         ActivityLogger $activityLogger,
         DocumentIntegrityService $integrity,
-        DocumentLockService $locks
+        DocumentLockService $locks,
+        DocumentTextIndexer $textIndexer,
+        DocumentNotificationService $notifications
     ): RedirectResponse {
         $data = $request->validated();
         $file = $request->file('file');
@@ -50,6 +58,7 @@ class DocumentVersionController extends Controller
 
         $duplicate = false;
         try {
+            $contentText = $textIndexer->extract($file->getClientOriginalName(), $storagePath);
             DB::transaction(function () use (
                 $activityLogger,
                 $data,
@@ -59,6 +68,7 @@ class DocumentVersionController extends Controller
                 $request,
                 $sha256,
                 $storagePath,
+                $contentText,
                 $integrity,
                 &$duplicate
             ) {
@@ -82,6 +92,14 @@ class DocumentVersionController extends Controller
                     (int) $lockedDocument->versions()->max('version_number')
                 ) + 1;
 
+                if ($lockedDocument->locked_by !== null) {
+                    $activityLogger->log(
+                        'unlock_document',
+                        "Liberó {$lockedDocument->title} al guardar la versión v{$versionNumber}.",
+                        $lockedDocument
+                    );
+                }
+
                 $lockedDocument->versions()->create([
                     'version_number' => $versionNumber,
                     'original_filename' => $file->getClientOriginalName(),
@@ -90,6 +108,7 @@ class DocumentVersionController extends Controller
                     'storage_path' => $storagePath,
                     'sha256' => $sha256,
                     'comment' => $data['comment'],
+                    'content_text' => $contentText,
                     'created_by' => $request->user()->id,
                 ]);
 
@@ -124,6 +143,14 @@ class DocumentVersionController extends Controller
                 ->withErrors(['file' => 'Este archivo es idéntico a una versión ya registrada; no se creó otra versión.'])
                 ->withInput();
         }
+        $document->refresh();
+        $notifications->notifyRoles(
+            [UserRole::Administrador, UserRole::Revisor],
+            $request->user(),
+            'Nueva versión disponible',
+            "Se cargó {$document->title} v{$document->current_version} para revisión.",
+            route('documents.versions.index', $document)
+        );
 
         return redirect()
             ->route('documents.index', array_filter(['folder' => $document->folder_id]))
@@ -133,11 +160,19 @@ class DocumentVersionController extends Controller
     public function download(
         Document $document,
         DocumentVersion $version,
-        DocumentFileService $files
+        DocumentFileService $files,
+        ActivityLogger $activityLogger
     ) {
         $version = $this->authorizedVersion($document, $version);
 
-        return $files->download($version->storage_path, $version->original_filename);
+        $response = $files->download($version->storage_path, $version->original_filename);
+        $activityLogger->log(
+            'download_document_version',
+            "Descargó v{$version->version_number} de {$document->title}.",
+            $version
+        );
+
+        return $response;
     }
 
     public function preview(
@@ -186,7 +221,8 @@ class DocumentVersionController extends Controller
         ReviewDocumentVersionRequest $request,
         Document $document,
         DocumentVersion $version,
-        ActivityLogger $activityLogger
+        ActivityLogger $activityLogger,
+        DocumentNotificationService $notifications
     ): RedirectResponse {
         $data = $request->validated();
         DB::transaction(function () use ($activityLogger, $data, $document, $request, $version) {
@@ -206,6 +242,21 @@ class DocumentVersionController extends Controller
                 $reviewedVersion
             );
         });
+        $notificationUrl = route('documents.versions.index', $document);
+        $notifications->send(
+            [$document->creator()->first()],
+            $request->user(),
+            'Cambio en revisión documental',
+            "{$document->title} v{$version->version_number}: {$data['review_status']}. ".($data['review_comment'] ?? ''),
+            $notificationUrl
+        );
+        $notifications->send(
+            $notifications->mentionedUsers($data['review_comment'] ?? ''),
+            $request->user(),
+            "Te mencionaron en la revisión de {$document->title}",
+            $data['review_comment'] ?? '',
+            $notificationUrl
+        );
 
         return back()->with('status', 'La revisión de la versión se guardó correctamente.');
     }
@@ -215,7 +266,8 @@ class DocumentVersionController extends Controller
         DocumentVersion $version,
         ActivityLogger $activityLogger,
         DocumentLockService $locks,
-        DocumentIntegrityService $integrity
+        DocumentIntegrityService $integrity,
+        DocumentNotificationService $notifications
     ): RedirectResponse {
         DB::transaction(function () use ($activityLogger, $document, $integrity, $locks, $version) {
             $lockedDocument = Document::query()->lockForUpdate()->findOrFail($document->id);
@@ -234,6 +286,13 @@ class DocumentVersionController extends Controller
                 $lockedDocument->current_version,
                 (int) $lockedDocument->versions()->max('version_number')
             ) + 1;
+            if ($lockedDocument->locked_by !== null) {
+                $activityLogger->log(
+                    'unlock_document',
+                    "Liberó {$lockedDocument->title} al restaurar la versión v{$nextVersion}.",
+                    $lockedDocument
+                );
+            }
 
             $lockedDocument->versions()->create([
                 'version_number' => $nextVersion,
@@ -242,6 +301,7 @@ class DocumentVersionController extends Controller
                 'size_bytes' => $sourceVersion->size_bytes,
                 'storage_path' => $sourceVersion->storage_path,
                 'sha256' => $sourceVersion->sha256 ?: $integrity->hashStoredFile($sourceVersion->storage_path),
+                'content_text' => $sourceVersion->content_text,
                 'comment' => "Restaurada desde v{$sourceVersion->version_number}",
                 'created_by' => request()->user()->id,
             ]);
@@ -262,6 +322,14 @@ class DocumentVersionController extends Controller
                 $lockedDocument
             );
         });
+        $document->refresh();
+        $notifications->notifyRoles(
+            [UserRole::Administrador, UserRole::Revisor],
+            request()->user(),
+            'Nueva versión restaurada',
+            "Se creó {$document->title} v{$document->current_version} restaurando una versión anterior.",
+            route('documents.versions.index', $document)
+        );
 
         return redirect()
             ->route('documents.index', array_filter(['folder' => $document->folder_id]))

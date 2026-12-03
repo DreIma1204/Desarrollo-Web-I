@@ -5,8 +5,10 @@ namespace App\Http\Controllers;
 use App\Http\Requests\MoveFolderRequest;
 use App\Http\Requests\RenameFolderRequest;
 use App\Http\Requests\StoreFolderRequest;
+use App\Http\Requests\UpdateFolderPermissionsRequest;
 use App\Models\Folder;
 use App\Services\ActivityLogger;
+use App\Services\FolderAccessService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -60,10 +62,12 @@ class FolderController extends Controller
     public function move(
         MoveFolderRequest $request,
         Folder $folder,
-        ActivityLogger $activityLogger
+        ActivityLogger $activityLogger,
+        FolderAccessService $access
     ): RedirectResponse {
         $data = $request->validated();
         $destinationId = isset($data['parent_id']) ? (int) $data['parent_id'] : null;
+        abort_unless($access->allowsFolderId($request->user(), $destinationId, 'edit'), 403);
 
         DB::transaction(function () use ($activityLogger, $destinationId, $folder) {
             $lockedFolder = Folder::query()->lockForUpdate()->findOrFail($folder->id);
@@ -106,5 +110,39 @@ class FolderController extends Controller
         return redirect()
             ->route('documents.index', array_filter(['folder' => $destinationId]))
             ->with('status', 'La carpeta se movió correctamente.');
+    }
+
+    public function updatePermissions(
+        UpdateFolderPermissionsRequest $request,
+        Folder $folder,
+        ActivityLogger $activityLogger
+    ): RedirectResponse {
+        DB::transaction(function () use ($activityLogger, $folder, $request) {
+            $lockedFolder = Folder::query()->lockForUpdate()->findOrFail($folder->id);
+
+            foreach ($request->validated()['permissions'] ?? [] as $role => $level) {
+                if ($level === null || $level === '') {
+                    DB::table('folder_role_permissions')
+                        ->where('folder_id', $lockedFolder->id)
+                        ->where('role', $role)
+                        ->delete();
+
+                    continue;
+                }
+
+                DB::table('folder_role_permissions')->updateOrInsert(
+                    ['folder_id' => $lockedFolder->id, 'role' => $role],
+                    ['access_level' => $level, 'updated_at' => now(), 'created_at' => now()]
+                );
+            }
+
+            $activityLogger->log(
+                'update_folder_permissions',
+                "Actualizó los permisos por rol de la carpeta {$lockedFolder->name}.",
+                $lockedFolder
+            );
+        });
+
+        return back()->with('status', 'Los permisos de la carpeta se actualizaron.');
     }
 }

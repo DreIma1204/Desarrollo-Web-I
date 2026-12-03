@@ -9,6 +9,7 @@ use App\Services\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\View\View;
 
 class LoginController extends Controller
@@ -36,9 +37,11 @@ class LoginController extends Controller
                 ]);
         }
 
+        RateLimiter::clear(md5('login'.strtolower((string) $credentials['email']).'|'.$request->ip()));
         $request->session()->regenerate();
 
         $user = $request->user();
+        $activityLogger->log('login', "Inició sesión en la plataforma como {$user->role->value}.");
 
         if (! $user->is_active) {
             $activityLogger->log(

@@ -131,11 +131,16 @@
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
                 <label for="document-file" class="mt-3 block text-sm font-medium text-slate-700">Archivo (máximo {{ number_format(config('filesystems.max_upload_size_kb') / 1024, 1) }} MB)</label>
-                <input id="document-file" name="file" type="file" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
+                <div data-upload-dropzone class="mt-1 rounded-lg border-2 border-dashed border-slate-300 p-4 transition hover:border-brand-600">
+                    <input id="document-file" name="file" type="file" required aria-describedby="document-upload-help document-upload-progress" class="block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
+                    <p id="document-upload-help" class="mt-2 text-xs text-slate-500">También puedes arrastrar un archivo aquí.</p>
+                </div>
                 @error('file')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
                 <button type="submit" class="mt-3 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Subir archivo</button>
+                <progress id="document-upload-progress" max="100" value="0" aria-label="Progreso de carga" class="mt-3 hidden w-full accent-sky-700"></progress>
+                <p data-upload-status role="status" aria-live="polite" class="mt-1 hidden text-sm text-slate-600"></p>
             </form>
         </div>
     @endif
@@ -189,6 +194,29 @@
                                                 </select>
                                                 <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Mover</button>
                                             </form>
+                                            <form method="POST" action="{{ route('folders.tags', $childFolder) }}" class="space-y-2">
+                                                @csrf
+                                                <label for="folder-tags-{{ $childFolder->id }}" class="block text-xs font-medium text-slate-700">Etiquetas (separadas por coma)</label>
+                                                <input id="folder-tags-{{ $childFolder->id }}" name="tags" value="{{ $childFolder->tags->pluck('name')->implode(', ') }}" maxlength="1000" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Guardar etiquetas</button>
+                                            </form>
+                                            @if (auth()->user()->isAdministrador())
+                                                <form method="POST" action="{{ route('folders.permissions', $childFolder) }}" class="space-y-2 border-t border-slate-200 pt-3">
+                                                    @csrf
+                                                    <p class="text-xs font-semibold text-slate-700">Permisos por rol</p>
+                                                    @foreach ($roles as $role)
+                                                        @php($currentLevel = $folderPermissionsById->get($childFolder->id, collect())->firstWhere('role', $role->value)?->access_level)
+                                                        <label for="permission-{{ $childFolder->id }}-{{ $role->value }}" class="block text-xs text-slate-600">{{ $role->value }}</label>
+                                                        <select id="permission-{{ $childFolder->id }}-{{ $role->value }}" name="permissions[{{ $role->value }}]" class="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-xs">
+                                                            <option value="" @selected($currentLevel === null)>Heredar</option>
+                                                            @foreach (['none' => 'Sin acceso', 'read' => 'Lectura', 'review' => 'Revisión', 'edit' => 'Edición'] as $value => $label)
+                                                                <option value="{{ $value }}" @selected($currentLevel === $value)>{{ $label }}</option>
+                                                            @endforeach
+                                                        </select>
+                                                    @endforeach
+                                                    <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white">Guardar permisos</button>
+                                                </form>
+                                            @endif
                                         </div>
                                     </details>
                                     @if (auth()->user()->isAdministrador() || ! in_array((int) $childFolder->id, $foldersBlockedFromTrash, true))
@@ -231,6 +259,9 @@
                                     <td class="px-5 py-4">
                                         <p class="font-medium text-slate-800">{{ $document->title }}</p>
                                         <p class="mt-0.5 text-xs text-slate-500">{{ $document->original_filename }}</p>
+                                        @if ($document->tags->isNotEmpty())
+                                            <p class="mt-1 text-xs text-slate-500">Etiquetas: {{ $document->tags->pluck('name')->join(', ') }}</p>
+                                        @endif
                                         @if ($searchMode && $document->folder)
                                             <p class="mt-0.5 text-xs text-slate-500">Carpeta: {{ $document->folder->name }}</p>
                                         @endif
@@ -284,6 +315,12 @@
                                                                 </select>
                                                                 <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Mover</button>
                                                             </form>
+                                                            <form method="POST" action="{{ route('documents.tags', $document) }}" class="space-y-2">
+                                                                @csrf
+                                                                <label for="document-tags-{{ $document->id }}" class="block text-xs font-medium text-slate-700">Etiquetas (separadas por coma)</label>
+                                                                <input id="document-tags-{{ $document->id }}" name="tags" value="{{ $document->tags->pluck('name')->implode(', ') }}" maxlength="1000" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Guardar etiquetas</button>
+                                                            </form>
                                                         </div>
                                                     </details>
                                                 @endif
@@ -327,6 +364,65 @@
     <script type="application/json" id="document-search-index">@json($searchIndex)</script>
     <script>
         (() => {
+            function enableUploadProgress(form) {
+                const fileInput = form.querySelector('input[type="file"]');
+                const progress = form.querySelector('progress');
+                const status = form.querySelector('[data-upload-status]');
+                const dropzone = form.querySelector('[data-upload-dropzone]');
+                if (!fileInput || !progress || !status || !dropzone) return;
+
+                dropzone.addEventListener('dragover', (event) => {
+                    event.preventDefault();
+                    dropzone.classList.add('border-brand-600', 'bg-brand-50');
+                });
+                dropzone.addEventListener('dragleave', () => {
+                    dropzone.classList.remove('border-brand-600', 'bg-brand-50');
+                });
+                dropzone.addEventListener('drop', (event) => {
+                    event.preventDefault();
+                    dropzone.classList.remove('border-brand-600', 'bg-brand-50');
+                    if (event.dataTransfer.files.length) {
+                        const transfer = new DataTransfer();
+                        transfer.items.add(event.dataTransfer.files[0]);
+                        fileInput.files = transfer.files;
+                    }
+                });
+                form.addEventListener('submit', (event) => {
+                    if (!fileInput.files.length || !window.XMLHttpRequest) return;
+                    event.preventDefault();
+                    const button = form.querySelector('button[type="submit"]');
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('POST', form.action);
+                    xhr.upload.addEventListener('progress', (progressEvent) => {
+                        if (!progressEvent.lengthComputable) return;
+                        progress.value = Math.round(progressEvent.loaded / progressEvent.total * 100);
+                        progress.classList.remove('hidden');
+                        status.classList.remove('hidden');
+                        status.textContent = `Cargando: ${progress.value}%`;
+                    });
+                    xhr.addEventListener('load', () => {
+                        if (xhr.status >= 200 && xhr.status < 400 && xhr.responseURL) {
+                            window.location.assign(xhr.responseURL);
+                            return;
+                        }
+                        status.textContent = 'No se pudo completar la carga. Revisa el archivo e inténtalo de nuevo.';
+                        status.classList.add('text-red-700');
+                        if (button) button.disabled = false;
+                    });
+                    xhr.addEventListener('error', () => {
+                        status.textContent = 'Error de conexión durante la carga. Inténtalo de nuevo.';
+                        status.classList.add('text-red-700');
+                        if (button) button.disabled = false;
+                    });
+                    if (button) button.disabled = true;
+                    status.classList.remove('hidden');
+                    status.textContent = 'Preparando carga…';
+                    xhr.send(new FormData(form));
+                });
+            }
+
+            document.querySelectorAll('form[enctype="multipart/form-data"]').forEach(enableUploadProgress);
+
             const form = document.getElementById('document-search-form');
             const input = document.getElementById('document-search');
             const clearLink = document.getElementById('clear-document-search');
@@ -383,7 +479,7 @@
             }
 
             const indexedItems = searchIndex.map((item) => {
-                const fields = [item.title, item.original_filename, item.folder_path]
+                const fields = [item.title, item.original_filename, item.folder_path, item.tags]
                     .filter(Boolean)
                     .map((value) => normalizeWithMap(value).text);
 

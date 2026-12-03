@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>@yield('title', 'Panel') — {{ config('app.name') }}</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :focus-visible { outline: 3px solid #0e7490; outline-offset: 2px; }
+    </style>
     <script>
         tailwind.config = {
             theme: {
@@ -26,14 +29,20 @@
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-800 antialiased">
     <header class="border-b border-slate-200 bg-white">
+        @php($unreadNotificationCount = auth()->user()->unreadNotifications()->count())
         <div class="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
                 <p class="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">Gestión documental</p>
                 <a href="{{ route('dashboard') }}" class="text-lg font-semibold text-brand-800">{{ config('app.name') }}</a>
             </div>
-            <nav class="flex flex-wrap items-center gap-3 text-sm">
+            <nav aria-label="Navegación principal" class="flex flex-wrap items-center gap-3 text-sm">
                 <a href="{{ route('dashboard') }}" class="rounded-lg px-3 py-2 {{ request()->routeIs('dashboard') ? 'bg-brand-50 font-medium text-brand-800' : 'text-slate-600 hover:bg-slate-50' }}">Panel principal</a>
                 <a href="{{ route('documents.index') }}" class="rounded-lg px-3 py-2 {{ request()->routeIs('documents.*', 'folders.*') ? 'bg-brand-50 font-medium text-brand-800' : 'text-slate-600 hover:bg-slate-50' }}">Documentos</a>
+                <a href="{{ route('notifications.index') }}" class="rounded-lg px-3 py-2 {{ request()->routeIs('notifications.*') ? 'bg-brand-50 font-medium text-brand-800' : 'text-slate-600 hover:bg-slate-50' }}">Notificaciones @if ($unreadNotificationCount)<span class="ml-1 rounded-full bg-red-100 px-1.5 py-0.5 text-xs text-red-800">{{ $unreadNotificationCount }}</span>@endif</a>
+                <a href="{{ route('api-tokens.index') }}" class="rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">API</a>
+                @if (auth()->user()->isAdministrador())
+                    <a href="{{ route('backups.index') }}" class="rounded-lg px-3 py-2 text-slate-600 hover:bg-slate-50">Respaldos</a>
+                @endif
                 @if (auth()->user()->canManageDocuments())
                     <a href="{{ route('trash.index') }}" class="rounded-lg px-3 py-2 {{ request()->routeIs('trash.*') ? 'bg-brand-50 font-medium text-brand-800' : 'text-slate-600 hover:bg-slate-50' }}">Papelera</a>
                 @endif

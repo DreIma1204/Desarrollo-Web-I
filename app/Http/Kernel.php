@@ -67,5 +67,6 @@ class Kernel extends HttpKernel
         'active' => \App\Http\Middleware\EnsureUserIsActive::class,
         'admin' => \App\Http\Middleware\EnsureUserIsAdministrador::class,
         'document-manager' => \App\Http\Middleware\EnsureCanManageDocuments::class,
+        'folder-access' => \App\Http\Middleware\EnsureFolderAccess::class,
     ];
 }

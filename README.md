@@ -15,8 +15,9 @@ puede ejecutarse localmente en Windows con Laragon.
 - **Archivos:** almacenamiento privado en `storage/app/documents`; las descargas y
   vistas previas pasan por rutas autenticadas. Los PDF e imágenes se previsualizan en el
   navegador; hay visores cliente adicionales para formatos compatibles.
-- **Versiones:** historial consecutivo con autor, fecha, comentario obligatorio, tamaño y
-  hash SHA-256. Se rechazan archivos duplicados dentro del historial del documento y los
+- **Versiones:** historial consecutivo con autor, fecha, comentario de trazabilidad
+  (v1 se etiqueta automáticamente y se exige comentario para v2+), tamaño y hash SHA-256.
+  Se rechazan archivos duplicados dentro del historial del documento y los
   metadatos de creación de versiones no se pueden editar.
 - **Revisión:** Administrador y Revisor pueden dejar un estado y una observación. La
   revisión es informativa y nunca bloquea la consulta o descarga de una versión.
@@ -28,6 +29,23 @@ puede ejecutarse localmente en Windows con Laragon.
   por `TRASH_RETENTION_DAYS` y después se purgan junto con archivos sin referencias. La
   tarea registra las purgas y libera bloqueos caducados. La bitácora es de solo inserción
   desde los eventos de actualización y eliminación de Eloquent.
+- **Permisos por carpeta:** el Administrador puede asignar `none`, `read`, `review` o
+  `edit` a cada rol. Los permisos se heredan desde la carpeta superior más cercana.
+- **Colaboración:** se pueden comparar hashes y metadatos de versiones, etiquetar
+  carpetas/documentos, comentar versiones y mencionar usuarios mediante `@nombre-apellido`.
+  Las notificaciones se guardan en la bandeja y, si `DOCUMENT_NOTIFICATIONS_EMAIL=true`,
+  también se envían por correo.
+- **Búsqueda:** además de títulos, archivos y etiquetas, indexa contenido de TXT/CSV/MD/
+  JSON/LOG y DOCX. El PDF se indexa si `pdftotext` está instalado y disponible en `PATH`;
+  de lo contrario se omite de forma segura.
+- **Enlaces temporales:** Usuarios con permisos de gestión pueden emitir enlaces de solo
+  lectura a una versión específica o a la vigente, con expiración de hasta 30 días y
+  revocación desde el historial.
+- **Respaldos:** el Administrador puede generar un ZIP privado que contiene registros y
+  archivos. Restaurar es aditivo: agrega filas y archivos faltantes, no sobrescribe los
+  existentes. Mantén una copia externa del respaldo antes de restaurar.
+- **API REST:** endpoints de solo lectura en `/api/v1/documents`, protegidos por tokens
+  personales de Sanctum. La especificación OpenAPI está en `docs/openapi.yaml`.
 
 ## Instalación en Laragon
 
@@ -36,7 +54,7 @@ puede ejecutarse localmente en Windows con Laragon.
 2. Abre Laragon Terminal y sitúate en el proyecto:
 
    ```powershell
-   cd C:\laragon\www\Desarrollo-Web-I
+   cd C:\laragon\www\controlador-de-versiones
    composer install
    ```
 
@@ -75,11 +93,16 @@ En `.env`:
 ```dotenv
 MAX_UPLOAD_SIZE_KB=512000
 TRASH_RETENTION_DAYS=30
+SESSION_LIFETIME=120
+SESSION_EXPIRE_ON_CLOSE=false
+DOCUMENT_NOTIFICATIONS_EMAIL=true
 ```
 
 `MAX_UPLOAD_SIZE_KB` limita cada carga (por defecto, 500 MB). Configura también
 `upload_max_filesize` y `post_max_size` en el PHP que utiliza Laragon para que permitan
-un tamaño igual o mayor.
+un tamaño igual o mayor (por ejemplo, `512M`) y reinicia Apache o `php artisan serve`.
+En el entorno PHP verificado para este proyecto, ambos valores estaban en `40M`, por lo
+que la configuración de Laravel por sí sola no permite cargas de 500 MB.
 
 La purga se programa diariamente. En desarrollo puedes mantener el scheduler activo con:
 
@@ -89,6 +112,27 @@ php artisan schedule:work
 
 En un Windows Server, configura el Programador de tareas para ejecutar
 `php artisan schedule:run` cada minuto desde la carpeta del proyecto.
+
+### Tokens API y respaldos
+
+Cada usuario autenticado puede crear/revocar tokens en `/api-tokens`; copia el token al
+crearlo porque solo se muestra una vez. Ejemplo:
+
+```powershell
+curl.exe -H "Authorization: Bearer TU_TOKEN" http://controlador-de-versiones.test/api/v1/documents
+```
+
+La respuesta expone metadatos permitidos y la ruta para descargar la versión vigente. Los
+respaldos y su restauración están en `/backups` y solo están disponibles para el
+Administrador. Las notificaciones de correo usan el mailer configurado en Laravel; en
+pruebas el proyecto usa el driver `array`.
+
+### Por qué Blade más API, en lugar de una SPA
+
+Blade mantiene una interfaz sencilla servida por Laravel, con formularios y controles de
+acceso centralizados en las mismas rutas y políticas que protegen los archivos privados.
+La API versionada ofrece una integración adicional para clientes externos sin duplicar la
+autorización ni obligar a mantener un frontend SPA separado para el uso interno.
 
 ### Cuentas de demostración
 
