@@ -25,33 +25,35 @@
         @endforeach
     </nav>
 
-    <form id="document-search-form" method="GET" action="{{ route('documents.index') }}" class="mt-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row sm:items-end">
+    <form id="document-search-form" method="GET" action="{{ route('documents.index') }}" class="mt-6 w-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
         @if ($folder)
             <input type="hidden" name="folder" value="{{ $folder->id }}">
         @endif
-        <div class="min-w-0 flex-1">
-            <label for="document-search" class="block text-sm font-medium text-slate-700">Buscar documentos y carpetas</label>
-            <input
-                id="document-search"
-                name="q"
-                type="search"
-                value="{{ old('q', $search) }}"
-                maxlength="120"
-                placeholder="Título, nombre de archivo o carpeta"
-                autocomplete="off"
-                aria-controls="live-search-results"
-                aria-expanded="false"
-                class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
-            >
-            <p class="mt-1 text-xs text-slate-500">La búsqueda incluye elementos activos de todas las carpetas. Los resultados aparecen mientras escribes.</p>
+        <div class="flex w-full flex-col gap-3 md:flex-row md:items-end">
+            <div class="min-w-0 w-full flex-1">
+                <label for="document-search" class="block text-sm font-medium text-slate-700">Buscar documentos y carpetas</label>
+                <input
+                    id="document-search"
+                    name="q"
+                    type="search"
+                    value="{{ old('q', $search) }}"
+                    maxlength="120"
+                    placeholder="Título, nombre de archivo o carpeta"
+                    autocomplete="off"
+                    aria-controls="live-search-results"
+                    aria-expanded="false"
+                    class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100"
+                >
+                <p class="mt-1 text-xs text-slate-500">La búsqueda incluye elementos activos de todas las carpetas. Los resultados aparecen mientras escribes.</p>
+            </div>
+            <div class="flex shrink-0 flex-wrap gap-2">
+                <button type="submit" class="whitespace-nowrap rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Buscar</button>
+                <a id="clear-document-search" href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="whitespace-nowrap rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar filtros</a>
+            </div>
         </div>
-        <div class="flex gap-2">
-            <button type="submit" class="rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Buscar</button>
-            <a id="clear-document-search" href="{{ route('documents.index', array_filter(['folder' => $folder?->id])) }}" class="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-600 hover:bg-slate-50">Limpiar filtros</a>
-        </div>
-        <details class="w-full border-t border-slate-100 pt-3" @if ($hasDocumentFilters) open @endif>
+        <details class="mt-4 w-full border-t border-slate-200 pt-4" @if ($hasDocumentFilters) open @endif>
             <summary class="cursor-pointer text-sm font-medium text-brand-800">Filtros avanzados</summary>
-            <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                     <label for="filter-extension" class="block text-sm font-medium text-slate-700">Extensión</label>
                     <input id="filter-extension" name="extension" value="{{ request()->query('extension') }}" maxlength="20" placeholder="Ej. pdf o .pdf" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm">
