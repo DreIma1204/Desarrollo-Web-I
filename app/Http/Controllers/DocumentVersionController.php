@@ -11,6 +11,7 @@ use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
 use App\Services\DocumentLockService;
+use App\Services\FolderHierarchy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -20,14 +21,15 @@ use Throwable;
 
 class DocumentVersionController extends Controller
 {
-    public function index(Document $document): View
+    public function index(Document $document, FolderHierarchy $hierarchy): View
     {
         $versions = $document->versions()
             ->with(['creator', 'reviewer'])
             ->orderByDesc('version_number')
             ->get();
+        $folderOptions = $hierarchy->options();
 
-        return view('documents.versions', compact('document', 'versions'));
+        return view('documents.versions', compact('document', 'versions', 'folderOptions'));
     }
 
     public function store(
@@ -87,7 +89,7 @@ class DocumentVersionController extends Controller
                     'size_bytes' => $file->getSize(),
                     'storage_path' => $storagePath,
                     'sha256' => $sha256,
-                    'comment' => $data['comment'] ?? null,
+                    'comment' => $data['comment'],
                     'created_by' => $request->user()->id,
                 ]);
 

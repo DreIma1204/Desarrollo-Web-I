@@ -30,6 +30,7 @@ class DocumentManagementTest extends TestCase
         $this->post(route('documents.store'), [
             'folder_id' => $folder->id,
             'title' => 'Contrato de prueba',
+            'comment' => 'Carga inicial del contrato',
             'file' => UploadedFile::fake()->createWithContent('contrato.txt', 'contenido privado'),
         ])->assertRedirect(route('documents.index', ['folder' => $folder->id]));
 
@@ -59,6 +60,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($editor)->post(route('documents.store'), [
             'title' => 'Manual',
+            'comment' => 'Carga inicial del manual',
             'file' => UploadedFile::fake()->createWithContent('manual-v1.txt', 'contenido v1'),
         ])->assertRedirect(route('documents.index'));
 
@@ -142,6 +144,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($administrator)
             ->post(route('documents.versions.store', $document), [
+                'comment' => 'Intento mientras está bloqueado',
                 'file' => UploadedFile::fake()->createWithContent('poliza-v2.txt', 'contenido v2'),
             ])
             ->assertForbidden()
@@ -149,6 +152,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($editor)
             ->post(route('documents.versions.store', $document), [
+                'comment' => 'Actualización de póliza',
                 'file' => UploadedFile::fake()->createWithContent('poliza-v2.txt', 'contenido v2'),
             ])
             ->assertRedirect(route('documents.index'));
@@ -171,6 +175,7 @@ class DocumentManagementTest extends TestCase
 
         $this->actingAs($administrator)
             ->post(route('documents.versions.store', $document), [
+                'comment' => 'Actualización administrativa',
                 'file' => UploadedFile::fake()->createWithContent('poliza-v3.txt', 'contenido v3'),
             ])
             ->assertRedirect(route('documents.index'));

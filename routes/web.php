@@ -41,7 +41,11 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     Route::middleware('document-manager')->group(function () {
         Route::post('/folders', [FolderController::class, 'store'])->name('folders.store');
+        Route::patch('/folders/{folder}/rename', [FolderController::class, 'rename'])->name('folders.rename');
+        Route::patch('/folders/{folder}/move', [FolderController::class, 'move'])->name('folders.move');
         Route::post('/documents', [DocumentController::class, 'store'])->name('documents.store');
+        Route::patch('/documents/{document}/rename', [DocumentController::class, 'rename'])->name('documents.rename');
+        Route::patch('/documents/{document}/move', [DocumentController::class, 'move'])->name('documents.move');
         Route::post('/documents/{document}/versions', [DocumentVersionController::class, 'store'])->name('documents.versions.store');
         Route::post('/documents/{document}/versions/{version}/restore', [DocumentVersionController::class, 'restore'])->name('documents.versions.restore');
         Route::post('/documents/{document}/lock', [DocumentLockController::class, 'lock'])->name('documents.lock');

@@ -85,9 +85,14 @@
                 @error('title')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
-                <label for="document-file" class="mt-3 block text-sm font-medium text-slate-700">Archivo (máximo 20 MB)</label>
+                <label for="document-file" class="mt-3 block text-sm font-medium text-slate-700">Archivo (máximo {{ number_format(config('filesystems.max_upload_size_kb') / 1024, 1) }} MB)</label>
                 <input id="document-file" name="file" type="file" required class="mt-1 block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-brand-50 file:px-3 file:py-1.5 file:font-medium file:text-brand-800">
                 @error('file')
+                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                @enderror
+                <label for="document-comment" class="mt-3 block text-sm font-medium text-slate-700">¿Qué cambió en esta versión? (Obligatorio)</label>
+                <input id="document-comment" name="comment" value="{{ old('comment') }}" required minlength="3" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="Describe brevemente el contenido inicial">
+                @error('comment')
                     <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                 @enderror
                 <button type="submit" class="mt-3 rounded-lg bg-brand-800 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-700">Subir archivo</button>
@@ -122,6 +127,30 @@
                             <div class="flex items-center justify-end gap-2">
                                 <span class="text-sm text-slate-400" aria-hidden="true">›</span>
                                 @if (auth()->user()->canManageDocuments())
+                                    <details class="relative">
+                                        <summary class="cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Organizar</summary>
+                                        <div class="absolute right-0 z-10 mt-2 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm">
+                                            <form method="POST" action="{{ route('folders.rename', $childFolder) }}" class="space-y-2">
+                                                @csrf
+                                                @method('PATCH')
+                                                <label for="folder-name-{{ $childFolder->id }}" class="block text-xs font-medium text-slate-700">Renombrar carpeta</label>
+                                                <input id="folder-name-{{ $childFolder->id }}" name="name" value="{{ $childFolder->name }}" required maxlength="255" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white">Guardar nombre</button>
+                                            </form>
+                                            <form method="POST" action="{{ route('folders.move', $childFolder) }}" class="space-y-2">
+                                                @csrf
+                                                @method('PATCH')
+                                                <label for="folder-parent-{{ $childFolder->id }}" class="block text-xs font-medium text-slate-700">Mover carpeta</label>
+                                                <select id="folder-parent-{{ $childFolder->id }}" name="parent_id" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                    <option value="">Carpeta raíz</option>
+                                                    @foreach ($folderMoveOptions[$childFolder->id] ?? [] as $option)
+                                                        <option value="{{ $option['id'] }}" @selected((int) $childFolder->parent_id === $option['id'])>{{ $option['label'] }}</option>
+                                                    @endforeach
+                                                </select>
+                                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Mover</button>
+                                            </form>
+                                        </div>
+                                    </details>
                                     @if (auth()->user()->isAdministrador() || ! in_array((int) $childFolder->id, $foldersBlockedFromTrash, true))
                                         <form method="POST" action="{{ route('trash.folders.destroy', $childFolder) }}" onsubmit="return confirm('¿Enviar esta carpeta y su contenido a la papelera?')">
                                             @csrf
@@ -192,6 +221,32 @@
                                             <a href="{{ route('documents.download', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Descargar</a>
                                             <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Historial / Versiones</a>
                                             @if (auth()->user()->canManageDocuments())
+                                                @if (! $document->isLockedByAnotherUser(auth()->user()))
+                                                    <details class="relative">
+                                                        <summary class="cursor-pointer rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Organizar</summary>
+                                                        <div class="absolute right-0 z-10 mt-2 w-72 space-y-4 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-sm">
+                                                            <form method="POST" action="{{ route('documents.rename', $document) }}" class="space-y-2">
+                                                                @csrf
+                                                                @method('PATCH')
+                                                                <label for="document-title-{{ $document->id }}" class="block text-xs font-medium text-slate-700">Renombrar documento</label>
+                                                                <input id="document-title-{{ $document->id }}" name="title" value="{{ $document->title }}" required maxlength="255" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                                <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white">Guardar nombre</button>
+                                                            </form>
+                                                            <form method="POST" action="{{ route('documents.move', $document) }}" class="space-y-2">
+                                                                @csrf
+                                                                @method('PATCH')
+                                                                <label for="document-folder-{{ $document->id }}" class="block text-xs font-medium text-slate-700">Mover documento</label>
+                                                                <select id="document-folder-{{ $document->id }}" name="folder_id" class="w-full rounded-lg border border-slate-300 px-2.5 py-2 text-sm">
+                                                                    <option value="">Carpeta raíz</option>
+                                                                    @foreach ($folderOptions as $option)
+                                                                        <option value="{{ $option['id'] }}" @selected((int) $document->folder_id === $option['id'])>{{ $option['label'] }}</option>
+                                                                    @endforeach
+                                                                </select>
+                                                                <button type="submit" class="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700">Mover</button>
+                                                            </form>
+                                                        </div>
+                                                    </details>
+                                                @endif
                                                 @if (! $document->isLockedByAnotherUser(auth()->user()))
                                                     <a href="{{ route('documents.versions.index', $document) }}#upload-version" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Subir nueva versión</a>
                                                 @endif

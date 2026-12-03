@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\MoveDocumentRequest;
+use App\Http\Requests\RenameDocumentRequest;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Models\Document;
 use App\Models\DocumentVersion;
@@ -9,6 +11,8 @@ use App\Models\Folder;
 use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
+use App\Services\DocumentLockService;
+use App\Services\FolderHierarchy;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
@@ -23,7 +27,7 @@ use Throwable;
 
 class DocumentController extends Controller
 {
-    public function index(Request $request): View
+    public function index(Request $request, FolderHierarchy $hierarchy): View
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:120'],
@@ -102,6 +106,8 @@ class DocumentController extends Controller
 
         $foldersBlockedFromTrash = $this->foldersBlockedFromTrash($folderRows, $request);
         $searchIndex = $this->buildSearchIndex();
+        $folderOptions = $hierarchy->options();
+        $folderMoveOptions = $hierarchy->moveOptions($folderOptions);
 
         return view('documents.index', compact(
             'breadcrumbs',
@@ -109,6 +115,8 @@ class DocumentController extends Controller
             'folder',
             'folders',
             'foldersBlockedFromTrash',
+            'folderOptions',
+            'folderMoveOptions',
             'search',
             'searchMode',
             'searchIndex'
@@ -216,7 +224,7 @@ class DocumentController extends Controller
                     'size_bytes' => $file->getSize(),
                     'storage_path' => $storagePath,
                     'sha256' => $sha256,
-                    'comment' => null,
+                    'comment' => $data['comment'],
                     'created_by' => $request->user()->id,
                 ]);
 
@@ -231,6 +239,79 @@ class DocumentController extends Controller
         return redirect()
             ->route('documents.index', array_filter(['folder' => $data['folder_id'] ?? null]))
             ->with('status', 'El archivo se subió correctamente.');
+    }
+
+    public function rename(
+        RenameDocumentRequest $request,
+        Document $document,
+        ActivityLogger $activityLogger,
+        DocumentLockService $locks
+    ): RedirectResponse {
+        $data = $request->validated();
+        DB::transaction(function () use ($activityLogger, $data, $document, $locks, $request) {
+            $lockedDocument = Document::query()->lockForUpdate()->findOrFail($document->id);
+            $locks->expireIfStale($lockedDocument, $activityLogger);
+            abort_if(
+                $lockedDocument->isLockedByAnotherUser($request->user()),
+                403,
+                'No se puede renombrar el documento porque está bloqueado por otro usuario.'
+            );
+
+            $previousTitle = $lockedDocument->title;
+            $lockedDocument->update(['title' => $data['title']]);
+            $activityLogger->log(
+                'rename_document',
+                "Renombró el documento {$previousTitle} a {$lockedDocument->title}.",
+                $lockedDocument
+            );
+        });
+
+        return back()->with('status', 'El documento se renombró correctamente.');
+    }
+
+    public function move(
+        MoveDocumentRequest $request,
+        Document $document,
+        ActivityLogger $activityLogger,
+        DocumentLockService $locks
+    ): RedirectResponse {
+        $data = $request->validated();
+        $destinationId = $data['folder_id'] ?? null;
+
+        DB::transaction(function () use (
+            $activityLogger,
+            $destinationId,
+            $document,
+            $locks,
+            $request
+        ) {
+            $lockedDocument = Document::query()->lockForUpdate()->findOrFail($document->id);
+            $locks->expireIfStale($lockedDocument, $activityLogger);
+            abort_if(
+                $lockedDocument->isLockedByAnotherUser($request->user()),
+                403,
+                'No se puede mover el documento porque está bloqueado por otro usuario.'
+            );
+
+            $previousFolder = $lockedDocument->folder_id === null
+                ? 'Carpeta raíz'
+                : (Folder::query()->find($lockedDocument->folder_id)?->name ?? 'Carpeta raíz');
+            $destinationFolder = null;
+            if ($destinationId !== null) {
+                $destinationFolder = Folder::query()->lockForUpdate()->findOrFail($destinationId);
+            }
+
+            $lockedDocument->update(['folder_id' => $destinationId]);
+            $activityLogger->log(
+                'move_document',
+                "Movió el documento {$lockedDocument->title} de {$previousFolder} a ".($destinationFolder?->name ?? 'Carpeta raíz').'.',
+                $lockedDocument
+            );
+        });
+
+        return redirect()
+            ->route('documents.index', array_filter(['folder' => $destinationId]))
+            ->with('status', 'El documento se movió correctamente.');
     }
 
     public function download(Document $document, DocumentFileService $files)

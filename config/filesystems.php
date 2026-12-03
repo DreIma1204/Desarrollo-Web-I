@@ -2,6 +2,8 @@
 
 return [
 
+    'max_upload_size_kb' => (int) env('MAX_UPLOAD_SIZE_KB', 512000),
+
     /*
     |--------------------------------------------------------------------------
     | Default Filesystem Disk

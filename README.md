@@ -96,6 +96,15 @@ The Laravel framework is open-sourced software licensed under the [MIT license](
   Las librerías de los visores están fijadas por versión e integridad SRI.
 - Los bloqueos de edición vencen al superar dos horas desde `locked_at`; al liberar un
   bloqueo vencido se registra el evento en la bitácora.
+- Editores y Administradores pueden renombrar o mover documentos y carpetas. Los
+  movimientos de carpetas rechazan ciclos y destinos en la papelera; los documentos
+  bloqueados por otro usuario no se pueden renombrar ni mover.
+- Cada carga, incluida la versión inicial, requiere un comentario de cambio de 3 a 500
+  caracteres. Las versiones guardan inmutables sus metadatos de creación; solo se puede
+  actualizar la información de revisión.
+- El límite de subida se configura con `MAX_UPLOAD_SIZE_KB` (por defecto, `512000` KB,
+  equivalentes a 500 MB). La validación y las vistas usan el mismo valor. El servidor PHP
+  también debe permitir ese tamaño mediante `upload_max_filesize` y `post_max_size`.
 - Las versiones existentes al aplicar la migración de revisión se consideran aprobadas
   para conservar el acceso previo; las cargas posteriores empiezan como pendientes.
 

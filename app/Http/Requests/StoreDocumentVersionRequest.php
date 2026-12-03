@@ -17,8 +17,21 @@ class StoreDocumentVersionRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'file' => ['required', 'file', 'max:20480'],
-            'comment' => ['nullable', 'string', 'max:255'],
+            'file' => ['required', 'file', 'max:'.(int) config('filesystems.max_upload_size_kb')],
+            'comment' => ['required', 'string', 'min:3', 'max:500'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'comment.required' => 'Indica qué cambió en esta versión.',
+            'comment.min' => 'El comentario debe tener al menos :min caracteres.',
+            'comment.max' => 'El comentario no puede superar :max caracteres.',
+            'file.max' => 'El archivo no puede superar el límite configurado de :max KB.',
         ];
     }
 

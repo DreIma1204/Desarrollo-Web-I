@@ -9,6 +9,37 @@
             <h1 class="mt-3 text-2xl font-semibold text-slate-900">Historial de versiones</h1>
             <p class="mt-1 text-sm text-slate-500">{{ $document->title }} · Versión actual v{{ $document->current_version }}</p>
             <p class="mt-1 text-sm text-slate-600">La revisión es opcional: puedes consultar y descargar cualquier versión aunque esté pendiente.</p>
+            @if (auth()->user()->canManageDocuments())
+                @if (! $document->isLockedByAnotherUser(auth()->user()))
+                    <div class="mt-4 flex flex-wrap gap-3">
+                        <form method="POST" action="{{ route('documents.rename', $document) }}" class="flex flex-wrap items-end gap-2">
+                            @csrf
+                            @method('PATCH')
+                            <div>
+                                <label for="detail-document-title" class="block text-xs font-medium text-slate-700">Nombre del documento</label>
+                                <input id="detail-document-title" name="title" value="{{ $document->title }}" required maxlength="255" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                            </div>
+                            <button type="submit" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Renombrar</button>
+                        </form>
+                        <form method="POST" action="{{ route('documents.move', $document) }}" class="flex flex-wrap items-end gap-2">
+                            @csrf
+                            @method('PATCH')
+                            <div>
+                                <label for="detail-document-folder" class="block text-xs font-medium text-slate-700">Carpeta</label>
+                                <select id="detail-document-folder" name="folder_id" class="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm">
+                                    <option value="">Carpeta raíz</option>
+                                    @foreach ($folderOptions as $option)
+                                        <option value="{{ $option['id'] }}" @selected((int) $document->folder_id === $option['id'])>{{ $option['label'] }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <button type="submit" class="rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50">Mover</button>
+                        </form>
+                    </div>
+                @else
+                    <p class="mt-3 text-sm text-amber-800">No puedes renombrar ni mover este documento mientras esté bloqueado por otro usuario.</p>
+                @endif
+            @endif
         </div>
         @if ($document->hasActiveLock())
             <span class="inline-flex w-fit rounded-full bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800">
@@ -21,7 +52,7 @@
         <form id="upload-version" method="POST" action="{{ route('documents.versions.store', $document) }}" enctype="multipart/form-data" class="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             @csrf
             <h2 class="font-semibold text-slate-900">Subir nueva versión</h2>
-            <p class="mt-1 text-sm text-slate-500">El archivo anterior se conservará en el historial. Máximo 20 MB.</p>
+            <p class="mt-1 text-sm text-slate-500">El archivo anterior se conservará en el historial. Máximo {{ number_format(config('filesystems.max_upload_size_kb') / 1024, 1) }} MB.</p>
             <div class="mt-4 grid gap-4 sm:grid-cols-2">
                 <div>
                     <label for="version-file" class="block text-sm font-medium text-slate-700">Archivo nuevo</label>
@@ -31,8 +62,8 @@
                     @enderror
                 </div>
                 <div>
-                    <label for="version-comment" class="block text-sm font-medium text-slate-700">Comentario del cambio (opcional)</label>
-                    <input id="version-comment" name="comment" value="{{ old('comment') }}" maxlength="255" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="Ej. Se actualizaron los importes">
+                    <label for="version-comment" class="block text-sm font-medium text-slate-700">¿Qué cambió en esta versión? (Obligatorio)</label>
+                    <input id="version-comment" name="comment" value="{{ old('comment') }}" required minlength="3" maxlength="500" class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm outline-none focus:border-brand-600 focus:ring-2 focus:ring-brand-100" placeholder="Ej. Se actualizaron los importes">
                     @error('comment')
                         <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
                     @enderror

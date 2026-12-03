@@ -441,6 +441,7 @@ class DocumentReviewIntegrityTest extends TestCase
 
         $this->actingAs($editor)->post(route('documents.store'), [
             'title' => 'Hashable',
+            'comment' => 'Carga inicial para comprobar hash',
             'file' => UploadedFile::fake()->createWithContent('v1.txt', 'identical bytes'),
         ])->assertRedirect();
 
@@ -449,6 +450,7 @@ class DocumentReviewIntegrityTest extends TestCase
         $this->assertSame(hash('sha256', 'identical bytes'), $version->sha256);
 
         $this->post(route('documents.versions.store', $document), [
+            'comment' => 'Reenvío del mismo contenido',
             'file' => UploadedFile::fake()->createWithContent('renamed.txt', 'identical bytes'),
         ])->assertSessionHasErrors('file');
 
