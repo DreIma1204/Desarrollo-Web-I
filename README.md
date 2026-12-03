@@ -73,19 +73,18 @@ The Laravel framework is open-sourced software licensed under the [MIT license](
   coincidencias exactas/iniciales, palabras separadas y errores tipográficos cercanos,
   y resalta las coincidencias. Escape o Limpiar restaura la vista; Enter conserva el
   envío GET tradicional. Las acciones vuelven a cargar el explorador y regeneran el
-  índice actualizado. El Lector recibe solo los datos de la última versión aprobada;
-  las rutas de vista previa y descarga vuelven a verificar permisos.
+  índice actualizado. Todos los usuarios con acceso de lectura pueden consultar,
+  previsualizar y descargar la versión vigente y el historial, aunque esté pendiente
+  de revisión; el estado y las observaciones son informativos.
 - Los índices compuestos ayudan con listados activos, carpetas y ordenación. La
   búsqueda local no consulta la base de datos por tecla; en bases con muchos registros,
   el tamaño del índice inicial y la búsqueda SQL tradicional con comodín inicial
   pueden requerir optimización adicional.
-- Las versiones nuevas comienzan como `Pendiente`. El rol Revisor puede consultar el
-  historial completo; únicamente el Administrador puede cambiar el estado a `Pendiente`,
-  `Aprobado` o `Denegado`. El cambio y el comentario opcional quedan registrados con el
-  usuario y la fecha en la bitácora.
-- El rol Lector solo ve y descarga la versión aprobada de número más alto. Si una nueva
-  versión está pendiente, continúa viendo la aprobación anterior; si no existe ninguna
-  aprobada, el documento no aparece para ese rol.
+- Las versiones nuevas comienzan como `Pendiente`. El rol Revisor y el Administrador
+  pueden marcar cada versión como `Pendiente`, `Revisada` o `Con observaciones`, y añadir
+  una nota opcional. El cambio queda registrado con el usuario y la fecha en la bitácora.
+- La revisión es opcional: el Lector ve y descarga de inmediato la versión vigente y
+  todas las versiones anteriores, sin que el estado de revisión condicione su acceso.
 - Las cargas registran el hash SHA-256. Una nueva versión idéntica a cualquier versión
   previa del mismo documento se rechaza y el intento queda en la bitácora.
 - El visor dedicado muestra PDF, imágenes rasterizadas y archivos de texto/código en el

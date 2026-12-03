@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\UserRole;
 use App\Http\Requests\ReviewDocumentVersionRequest;
 use App\Http\Requests\StoreDocumentVersionRequest;
 use App\Models\Document;
@@ -13,7 +12,6 @@ use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
 use App\Services\DocumentLockService;
 use Illuminate\Http\RedirectResponse;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
@@ -24,19 +22,12 @@ class DocumentVersionController extends Controller
 {
     public function index(Document $document): View
     {
-        $isReader = Auth::user()->role === UserRole::Lector;
-        if ($isReader) {
-            $latestApproved = $document->latestApprovedVersion();
-            abort_unless($latestApproved, 404);
-            $versions = collect([$latestApproved->load('creator')]);
-        } else {
-            $versions = $document->versions()
-                ->with(['creator', 'reviewer'])
-                ->orderByDesc('version_number')
-                ->get();
-        }
+        $versions = $document->versions()
+            ->with(['creator', 'reviewer'])
+            ->orderByDesc('version_number')
+            ->get();
 
-        return view('documents.versions', compact('document', 'isReader', 'versions'));
+        return view('documents.versions', compact('document', 'versions'));
     }
 
     public function store(
@@ -277,14 +268,7 @@ class DocumentVersionController extends Controller
 
     private function authorizedVersion(Document $document, DocumentVersion $version): DocumentVersion
     {
-        $version = $document->versions()->findOrFail($version->id);
-
-        if (Auth::user()->role === UserRole::Lector) {
-            $latestApproved = $document->latestApprovedVersion();
-            abort_unless($latestApproved && $latestApproved->is($version), 404);
-        }
-
-        return $version;
+        return $document->versions()->findOrFail($version->id);
     }
 
     private function abortIfLockedByAnotherUser(Document $document, User $user): void

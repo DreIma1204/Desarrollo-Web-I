@@ -149,7 +149,7 @@
                         <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                             <tr>
                                 <th class="px-5 py-3 font-medium">Archivo</th>
-                                <th class="px-5 py-3 font-medium">Versión y bloqueo</th>
+                                <th class="px-5 py-3 font-medium">Versión, revisión y bloqueo</th>
                                 <th class="px-5 py-3 font-medium">Tamaño</th>
                                 <th class="px-5 py-3 font-medium">Autor</th>
                                 <th class="px-5 py-3 font-medium">Fecha</th>
@@ -158,29 +158,39 @@
                         </thead>
                         <tbody class="divide-y divide-slate-100">
                             @foreach ($documents as $document)
-                                @php($readerVersion = auth()->user()->role === \App\Enums\UserRole::Lector ? $document->latestApprovedVersionRelation : null)
                                 <tr>
                                     <td class="px-5 py-4">
                                         <p class="font-medium text-slate-800">{{ $document->title }}</p>
-                                        <p class="mt-0.5 text-xs text-slate-500">{{ $readerVersion?->original_filename ?? $document->original_filename }}</p>
+                                        <p class="mt-0.5 text-xs text-slate-500">{{ $document->original_filename }}</p>
                                         @if ($searchMode && $document->folder)
                                             <p class="mt-0.5 text-xs text-slate-500">Carpeta: {{ $document->folder->name }}</p>
                                         @endif
                                     </td>
                                     <td class="px-5 py-4">
-                                        <span class="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">v{{ $readerVersion?->version_number ?? $document->current_version }}</span>
-                                        @if (! $readerVersion && $document->hasActiveLock())
+                                        <span class="inline-flex rounded-full bg-brand-50 px-2.5 py-1 text-xs font-semibold text-brand-800">v{{ $document->current_version }}</span>
+                                        <span @class([
+                                            'mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
+                                            'bg-emerald-100 text-emerald-800' => $document->current_review_status === 'Revisada',
+                                            'bg-amber-100 text-amber-800' => $document->current_review_status === 'Con observaciones',
+                                            'bg-slate-100 text-slate-700' => ! in_array($document->current_review_status, ['Revisada', 'Con observaciones'], true),
+                                        ])>
+                                            {{ $document->current_review_status ?? 'Pendiente' }}
+                                        </span>
+                                        @if ($document->current_review_comment)
+                                            <span class="mt-1 block max-w-xs text-xs text-slate-600">Observación: {{ $document->current_review_comment }}</span>
+                                        @endif
+                                        @if (auth()->user()->canManageDocuments() && $document->hasActiveLock())
                                             <span class="mt-1 block text-xs font-medium text-amber-700">Bloqueado por {{ $document->lockedBy->name }}</span>
                                         @endif
                                     </td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $readerVersion?->readableSize() ?? $document->readableSize() }}</td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $readerVersion?->creator?->name ?? $document->creator->name }}</td>
-                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ ($readerVersion?->created_at ?? $document->created_at)->format('d/m/Y H:i') }}</td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->readableSize() }}</td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->creator->name }}</td>
+                                    <td class="whitespace-nowrap px-5 py-4 text-slate-600">{{ $document->created_at->format('d/m/Y H:i') }}</td>
                                     <td class="px-5 py-4">
                                         <div class="flex flex-wrap justify-end gap-2">
                                             <a href="{{ route('documents.preview', $document) }}" target="_blank" rel="noopener noreferrer" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Vista previa</a>
                                             <a href="{{ route('documents.download', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-brand-800 hover:bg-brand-50">Descargar</a>
-                                            <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">{{ $readerVersion ? 'Documento aprobado' : 'Historial / Versiones' }}</a>
+                                            <a href="{{ route('documents.versions.index', $document) }}" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Historial / Versiones</a>
                                             @if (auth()->user()->canManageDocuments())
                                                 @if (! $document->isLockedByAnotherUser(auth()->user()))
                                                     <a href="{{ route('documents.versions.index', $document) }}#upload-version" class="inline-flex rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50">Subir nueva versión</a>
@@ -500,6 +510,10 @@
                         appendHighlightedText(metadata, item.folder_path, queryTerms);
                         metadata.append(document.createTextNode(` · ${item.size_formatted} · v${item.current_version}`));
                         details.append(filename, metadata);
+                        const review = document.createElement('p');
+                        review.className = 'mt-1 text-xs text-slate-600';
+                        review.textContent = `Revisión: ${item.review_status || 'Pendiente'}${item.review_comment ? ` · Observación: ${item.review_comment}` : ''}`;
+                        details.append(review);
                     } else if (item.folder_path !== item.title) {
                         const location = document.createElement('p');
                         location.className = 'mt-1 text-xs text-slate-500';

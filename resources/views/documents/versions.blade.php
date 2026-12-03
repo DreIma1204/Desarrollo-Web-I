@@ -6,10 +6,11 @@
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
             <a href="{{ route('documents.index', array_filter(['folder' => $document->folder_id])) }}" class="text-sm font-medium text-brand-700 hover:text-brand-900">← Volver a documentos</a>
-            <h1 class="mt-3 text-2xl font-semibold text-slate-900">{{ $isReader ? 'Documento aprobado' : 'Historial de versiones' }}</h1>
-            <p class="mt-1 text-sm text-slate-500">{{ $document->title }} · {{ $isReader ? 'Versión disponible' : 'Versión actual' }} v{{ $isReader ? $versions->first()->version_number : $document->current_version }}</p>
+            <h1 class="mt-3 text-2xl font-semibold text-slate-900">Historial de versiones</h1>
+            <p class="mt-1 text-sm text-slate-500">{{ $document->title }} · Versión actual v{{ $document->current_version }}</p>
+            <p class="mt-1 text-sm text-slate-600">La revisión es opcional: puedes consultar y descargar cualquier versión aunque esté pendiente.</p>
         </div>
-        @if (! $isReader && $document->hasActiveLock())
+        @if ($document->hasActiveLock())
             <span class="inline-flex w-fit rounded-full bg-amber-50 px-3 py-1.5 text-sm font-medium text-amber-800">
                 Bloqueado por {{ $document->lockedBy->name }}
             </span>
@@ -51,10 +52,8 @@
                 <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                         <th class="px-5 py-3 font-medium">Versión</th>
-                        @unless ($isReader)
-                            <th class="px-5 py-3 font-medium">Comentario de carga</th>
-                            <th class="px-5 py-3 font-medium">Revisión</th>
-                        @endunless
+                        <th class="px-5 py-3 font-medium">Comentario de carga</th>
+                        <th class="px-5 py-3 font-medium">Revisión</th>
                         <th class="px-5 py-3 font-medium">Archivo y tamaño</th>
                         <th class="px-5 py-3 font-medium">Autor</th>
                         <th class="px-5 py-3 font-medium">Fecha y hora</th>
@@ -65,45 +64,46 @@
                     @foreach ($versions as $version)
                         <tr>
                             <td class="whitespace-nowrap px-5 py-4">
-                                <span class="inline-flex rounded-full {{ ($isReader || $version->version_number === $document->current_version) ? 'bg-brand-800 text-white' : 'bg-slate-100 text-slate-700' }} px-2.5 py-1 text-xs font-semibold">v{{ $version->version_number }}</span>
-                                @if (! $isReader && $version->version_number === $document->current_version)
+                                <span class="inline-flex rounded-full {{ $version->version_number === $document->current_version ? 'bg-brand-800 text-white' : 'bg-slate-100 text-slate-700' }} px-2.5 py-1 text-xs font-semibold">v{{ $version->version_number }}</span>
+                                @if ($version->version_number === $document->current_version)
                                     <span class="mt-1 block text-xs text-slate-500">Actual</span>
-                                @elseif ($isReader)
-                                    <span class="mt-1 block text-xs text-slate-500">Disponible</span>
                                 @endif
                             </td>
-                            @unless ($isReader)
-                                <td class="px-5 py-4 text-slate-600">{{ $version->comment ?: '—' }}</td>
-                                <td class="px-5 py-4">
-                                    <span class="font-medium text-slate-700">{{ $version->review_status }}</span>
-                                    @if ($version->review_comment)
-                                        <p class="mt-1 text-xs text-slate-600">{{ $version->review_comment }}</p>
-                                    @endif
-                                    @if ($version->reviewer)
-                                        <p class="mt-1 text-xs text-slate-500">Estado actualizado por {{ $version->reviewer->name }} · {{ $version->reviewed_at?->format('d/m/Y H:i') }}</p>
-                                    @endif
-                                    @if (auth()->user()->isAdministrador())
-                                        <form method="POST" action="{{ route('documents.versions.review', [$document, $version]) }}" class="mt-3 min-w-56 space-y-2">
-                                            @csrf
-                                            <label class="sr-only" for="review-status-{{ $version->id }}">Estado de revisión</label>
-                                            <select id="review-status-{{ $version->id }}" name="review_status" required class="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs">
-                                                @foreach (\App\Enums\DocumentReviewStatus::cases() as $status)
-                                                    <option value="{{ $status->value }}" @selected(old('review_status', $version->review_status) === $status->value)>{{ $status->value }}</option>
-                                                @endforeach
-                                            </select>
-                                            <label class="sr-only" for="review-comment-{{ $version->id }}">Comentario de revisión</label>
-                                            <textarea id="review-comment-{{ $version->id }}" name="review_comment" maxlength="2000" rows="2" class="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs" placeholder="Comentario para el equipo">{{ old('review_comment', $version->review_comment) }}</textarea>
-                                            @error('review_status')
-                                                <p class="text-xs text-red-600">{{ $message }}</p>
-                                            @enderror
-                                            @error('review_comment')
-                                                <p class="text-xs text-red-600">{{ $message }}</p>
-                                            @enderror
-                                            <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white hover:bg-brand-700">Guardar estado</button>
-                                        </form>
-                                    @endif
-                                </td>
-                            @endunless
+                            <td class="px-5 py-4 text-slate-600">{{ $version->comment ?: '—' }}</td>
+                            <td class="px-5 py-4">
+                                <span @class([
+                                    'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold',
+                                    'bg-emerald-100 text-emerald-800' => $version->review_status === 'Revisada',
+                                    'bg-amber-100 text-amber-800' => $version->review_status === 'Con observaciones',
+                                    'bg-slate-100 text-slate-700' => $version->review_status === 'Pendiente',
+                                ])>{{ $version->review_status }}</span>
+                                @if ($version->review_comment)
+                                    <p class="mt-1 text-xs text-slate-600">Observación: {{ $version->review_comment }}</p>
+                                @endif
+                                @if ($version->reviewer)
+                                    <p class="mt-1 text-xs text-slate-500">Revisión por {{ $version->reviewer->name }} · {{ $version->reviewed_at?->format('d/m/Y H:i') }}</p>
+                                @endif
+                                @if (auth()->user()->canReviewDocuments())
+                                    <form method="POST" action="{{ route('documents.versions.review', [$document, $version]) }}" class="mt-3 min-w-56 space-y-2">
+                                        @csrf
+                                        <label class="sr-only" for="review-status-{{ $version->id }}">Estado de revisión</label>
+                                        <select id="review-status-{{ $version->id }}" name="review_status" required class="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs">
+                                            @foreach (\App\Enums\DocumentReviewStatus::cases() as $status)
+                                                <option value="{{ $status->value }}" @selected(old('review_status', $version->review_status) === $status->value)>{{ $status->value }}</option>
+                                            @endforeach
+                                        </select>
+                                        <label class="sr-only" for="review-comment-{{ $version->id }}">Nota de revisión</label>
+                                        <textarea id="review-comment-{{ $version->id }}" name="review_comment" maxlength="2000" rows="2" class="w-full rounded-lg border border-slate-300 px-2 py-2 text-xs" placeholder="Escribe una nota u observación (opcional)">{{ old('review_comment', $version->review_comment) }}</textarea>
+                                        @error('review_status')
+                                            <p class="text-xs text-red-600">{{ $message }}</p>
+                                        @enderror
+                                        @error('review_comment')
+                                            <p class="text-xs text-red-600">{{ $message }}</p>
+                                        @enderror
+                                        <button type="submit" class="rounded-lg bg-brand-800 px-3 py-2 text-xs font-medium text-white hover:bg-brand-700">Guardar revisión</button>
+                                    </form>
+                                @endif
+                            </td>
                             <td class="px-5 py-4">
                                 <p class="font-medium text-slate-800">{{ $version->original_filename }}</p>
                                 <p class="mt-0.5 text-xs text-slate-500">{{ $version->readableSize() }}</p>

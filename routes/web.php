@@ -37,7 +37,7 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::get('/documents/{document}/versions/{version}/preview', [DocumentVersionController::class, 'preview'])->name('documents.versions.preview');
     Route::get('/documents/{document}/versions/{version}/preview/file', [DocumentVersionController::class, 'previewFile'])->name('documents.versions.preview.file');
     Route::post('/documents/{document}/versions/{version}/review', [DocumentVersionController::class, 'review'])
-        ->middleware('admin')->name('documents.versions.review');
+        ->name('documents.versions.review');
 
     Route::middleware('document-manager')->group(function () {
         Route::post('/folders', [FolderController::class, 'store'])->name('folders.store');

@@ -2,12 +2,10 @@
 
 namespace App\Models;
 
-use App\Enums\DocumentReviewStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class Document extends Model
@@ -62,14 +60,6 @@ class Document extends Model
         return $this->hasMany(DocumentVersion::class);
     }
 
-    public function latestApprovedVersionRelation(): HasOne
-    {
-        return $this->hasOne(DocumentVersion::class)->ofMany(
-            ['version_number' => 'max'],
-            fn ($query) => $query->where('review_status', DocumentReviewStatus::Aprobado->value)
-        );
-    }
-
     public function isLockedByAnotherUser(User $user): bool
     {
         return $this->hasActiveLock() && (int) $this->locked_by !== (int) $user->id;
@@ -85,21 +75,6 @@ class Document extends Model
     public function isLockExpired(): bool
     {
         return $this->locked_by !== null && ! $this->hasActiveLock();
-    }
-
-    public function latestApprovedVersion(): ?DocumentVersion
-    {
-        if ($this->relationLoaded('versions')) {
-            return $this->versions
-                ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                ->sortByDesc('version_number')
-                ->first();
-        }
-
-        return $this->versions()
-            ->where('review_status', DocumentReviewStatus::Aprobado->value)
-            ->orderByDesc('version_number')
-            ->first();
     }
 
     public function readableSize(): string

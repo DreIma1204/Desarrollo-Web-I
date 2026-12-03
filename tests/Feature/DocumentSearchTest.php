@@ -75,7 +75,7 @@ class DocumentSearchTest extends TestCase
         $response->assertSee('name="q"', false);
     }
 
-    public function test_live_search_returns_role_appropriate_actions_and_only_readers_approved_version_data(): void
+    public function test_live_search_returns_the_current_version_for_readers_and_reviewers(): void
     {
         $creator = User::factory()->create(['role' => UserRole::Editor]);
         $reader = User::factory()->create(['role' => UserRole::Lector]);
@@ -104,15 +104,15 @@ class DocumentSearchTest extends TestCase
         $this->actingAs($reader)
             ->getJson(route('documents.live-search', ['q' => 'Reporte mensual']))
             ->assertOk()
-            ->assertJsonPath('documents.0.filename', 'reporte-aprobado.pdf')
-            ->assertJsonPath('documents.0.version', 1)
+            ->assertJsonPath('documents.0.filename', 'reporte-pendiente-privado.pdf')
+            ->assertJsonPath('documents.0.version', 2)
             ->assertJsonPath('documents.0.location', $folder->name)
-            ->assertJsonPath('documents.0.actions.history', null)
-            ->assertJsonMissing(['filename' => 'reporte-pendiente-privado.pdf']);
+            ->assertJsonPath('documents.0.actions.history', route('documents.versions.index', $document))
+            ->assertJsonPath('documents.0.review_status', 'Pendiente');
 
         $this->getJson(route('documents.live-search', ['q' => 'reporte-pendiente-privado']))
             ->assertOk()
-            ->assertJsonCount(0, 'documents');
+            ->assertJsonPath('documents.0.filename', 'reporte-pendiente-privado.pdf');
 
         $this->actingAs($reviewer)
             ->getJson(route('documents.live-search', ['q' => 'reporte-pendiente-privado']))
@@ -159,7 +159,7 @@ class DocumentSearchTest extends TestCase
             ->assertRedirect(route('login'));
     }
 
-    public function test_explorer_embeds_a_compact_index_filtered_for_the_current_role(): void
+    public function test_explorer_embeds_current_version_data_for_all_read_roles(): void
     {
         $creator = User::factory()->create(['role' => UserRole::Editor]);
         $reader = User::factory()->create(['role' => UserRole::Lector]);
@@ -195,11 +195,10 @@ class DocumentSearchTest extends TestCase
             ->get(route('documents.index'))
             ->assertOk()
             ->assertSee('document-search-index', false)
-            ->assertSee('ACTA_2026_Final.pdf')
+            ->assertSee('acta-privada-pendiente.pdf')
             ->assertSee('Actas \\/ 2026', false)
-            ->assertDontSee('acta-privada-pendiente.pdf')
-            ->assertDontSee('"current_version":2', false)
-            ->assertDontSee($escapedHistoryUrl, false);
+            ->assertSee('"current_version":2', false)
+            ->assertSee($escapedHistoryUrl, false);
 
         $this->actingAs($reviewer)
             ->get(route('documents.index'))
@@ -226,7 +225,7 @@ class DocumentSearchTest extends TestCase
             'mime_type' => 'application/pdf',
             'size_bytes' => 128,
             'storage_path' => str_replace(' ', '-', strtolower($filename)),
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
             'created_by' => $creator->id,
         ]);
 

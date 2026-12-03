@@ -2,17 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\DocumentReviewStatus;
-use App\Enums\UserRole;
 use App\Http\Requests\StoreDocumentRequest;
 use App\Models\Document;
 use App\Models\DocumentVersion;
 use App\Models\Folder;
-use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\DocumentFileService;
 use App\Services\DocumentIntegrityService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -32,8 +30,6 @@ class DocumentController extends Controller
         ]);
         $search = trim($filters['q'] ?? '');
         $searchMode = $search !== '';
-        $isReader = $request->user()->role === UserRole::Lector;
-
         $folder = $request->filled('folder')
             ? Folder::query()->findOrFail($request->query('folder'))
             : null;
@@ -66,37 +62,15 @@ class DocumentController extends Controller
                     'locked_at',
                     'created_at',
                 ])
-                ->where(function (Builder $query) use ($isReader, $like) {
+                ->where(function (Builder $query) use ($like) {
                     $query->where('title', 'like', $like);
-                    if ($isReader) {
-                        $query->orWhereHas('versions', fn (Builder $versionQuery) => $versionQuery
-                            ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                            ->where('original_filename', 'like', $like));
-                    } else {
-                        $query->orWhere('original_filename', 'like', $like);
-                    }
+                    $query->orWhere('original_filename', 'like', $like);
                     $query->orWhereHas('folder', fn (Builder $folderQuery) => $folderQuery->where('name', 'like', $like));
                 })
                 ->where(fn (Builder $query) => $query->whereNull('folder_id')->orWhereHas('folder'))
-                ->with(['folder:id,name'])
+                ->with(['folder:id,name', 'creator:id,name', 'lockedBy:id,name'])
                 ->orderBy('title');
-            if ($isReader) {
-                $documentQuery
-                    ->whereHas('versions', fn (Builder $query) => $query->where('review_status', DocumentReviewStatus::Aprobado->value))
-                    ->with(['latestApprovedVersionRelation' => fn ($query) => $query
-                        ->select([
-                            'document_versions.id',
-                            'document_versions.document_id',
-                            'document_versions.version_number',
-                            'document_versions.original_filename',
-                            'document_versions.size_bytes',
-                            'document_versions.created_by',
-                            'document_versions.created_at',
-                        ])
-                        ->with('creator:id,name')]);
-            } else {
-                $documentQuery->with(['creator:id,name', 'lockedBy:id,name']);
-            }
+            $this->addCurrentReviewMetadata($documentQuery);
             $documents = $documentQuery
                 ->paginate(15, ['*'], 'document_results_page')
                 ->withQueryString();
@@ -120,29 +94,14 @@ class DocumentController extends Controller
                 'locked_at',
                 'created_at',
             ]);
-            if ($isReader) {
-                $documentQuery
-                    ->whereHas('versions', fn (Builder $query) => $query->where('review_status', DocumentReviewStatus::Aprobado->value))
-                    ->with(['latestApprovedVersionRelation' => fn ($query) => $query
-                        ->select([
-                            'document_versions.id',
-                            'document_versions.document_id',
-                            'document_versions.version_number',
-                            'document_versions.original_filename',
-                            'document_versions.size_bytes',
-                            'document_versions.created_by',
-                            'document_versions.created_at',
-                        ])
-                        ->with('creator:id,name')]);
-            } else {
-                $documentQuery->with(['creator:id,name', 'lockedBy:id,name']);
-            }
+            $this->addCurrentReviewMetadata($documentQuery);
+            $documentQuery->with(['creator:id,name', 'lockedBy:id,name']);
             $documents = $documentQuery->latest()->get();
             $folderRows = $folders;
         }
 
         $foldersBlockedFromTrash = $this->foldersBlockedFromTrash($folderRows, $request);
-        $searchIndex = $this->buildSearchIndex($request->user());
+        $searchIndex = $this->buildSearchIndex();
 
         return view('documents.index', compact(
             'breadcrumbs',
@@ -166,8 +125,6 @@ class DocumentController extends Controller
             return response()->json(['folders' => [], 'documents' => []]);
         }
 
-        $user = $request->user();
-        $isReader = $user->role === UserRole::Lector;
         $like = '%'.$search.'%';
 
         $folders = Folder::query()
@@ -185,15 +142,9 @@ class DocumentController extends Controller
 
         $documentQuery = Document::query()
             ->select(['id', 'folder_id', 'title'])
-            ->where(function (Builder $query) use ($isReader, $like) {
+            ->where(function (Builder $query) use ($like) {
                 $query->where('title', 'like', $like);
-                if ($isReader) {
-                    $query->orWhereHas('versions', fn (Builder $versionQuery) => $versionQuery
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->where('original_filename', 'like', $like));
-                } else {
-                    $query->orWhere('original_filename', 'like', $like);
-                }
+                $query->orWhere('original_filename', 'like', $like);
                 $query->orWhereHas('folder', fn (Builder $folderQuery) => $folderQuery->where('name', 'like', $like));
             })
             ->where(fn (Builder $query) => $query->whereNull('folder_id')->orWhereHas('folder'))
@@ -201,48 +152,22 @@ class DocumentController extends Controller
             ->orderBy('title')
             ->limit(12);
 
-        if ($isReader) {
-            $documentQuery
-                ->whereHas('versions', fn (Builder $query) => $query->where('review_status', DocumentReviewStatus::Aprobado->value))
-                ->addSelect([
-                    'approved_version_number' => DocumentVersion::query()
-                        ->select('version_number')
-                        ->whereColumn('document_id', 'documents.id')
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->orderByDesc('version_number')
-                        ->limit(1),
-                    'approved_original_filename' => DocumentVersion::query()
-                        ->select('original_filename')
-                        ->whereColumn('document_id', 'documents.id')
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->orderByDesc('version_number')
-                        ->limit(1),
-                    'approved_size_bytes' => DocumentVersion::query()
-                        ->select('size_bytes')
-                        ->whereColumn('document_id', 'documents.id')
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->orderByDesc('version_number')
-                        ->limit(1),
-                ]);
-        } else {
-            $documentQuery->addSelect(['original_filename', 'size_bytes', 'current_version']);
-        }
+        $documentQuery->addSelect(['original_filename', 'size_bytes', 'current_version']);
+        $this->addCurrentReviewMetadata($documentQuery);
 
-        $documents = $documentQuery->get()->map(function (Document $document) use ($isReader) {
-            $filename = $isReader ? $document->approved_original_filename : $document->original_filename;
-            $sizeBytes = (int) ($isReader ? $document->approved_size_bytes : $document->size_bytes);
-            $version = (int) ($isReader ? $document->approved_version_number : $document->current_version);
-
+        $documents = $documentQuery->get()->map(function (Document $document) {
             return [
                 'title' => $document->title,
-                'filename' => $filename,
+                'filename' => $document->original_filename,
                 'location' => $document->folder?->name ?? 'Carpeta raíz',
-                'size' => $this->readableSize($sizeBytes),
-                'version' => $version,
+                'size' => $this->readableSize((int) $document->size_bytes),
+                'version' => (int) $document->current_version,
+                'review_status' => $document->current_review_status,
+                'review_comment' => $document->current_review_comment,
                 'actions' => [
                     'preview' => route('documents.preview', $document),
                     'download' => route('documents.download', $document),
-                    'history' => $isReader ? null : route('documents.versions.index', $document),
+                    'history' => route('documents.versions.index', $document),
                 ],
             ];
         })->values();
@@ -310,7 +235,7 @@ class DocumentController extends Controller
 
     public function download(Document $document, DocumentFileService $files)
     {
-        [$storagePath, $filename] = $this->fileForUser($document, request()->user());
+        [$storagePath, $filename] = $this->fileForUser($document);
 
         return $files->download($storagePath, $filename);
     }
@@ -320,7 +245,7 @@ class DocumentController extends Controller
         DocumentFileService $files,
         ActivityLogger $activityLogger
     ) {
-        [$storagePath, $filename, $versionNumber] = $this->fileForUser($document, request()->user());
+        [$storagePath, $filename, $versionNumber] = $this->fileForUser($document);
         $response = $files->preview(
             $storagePath,
             $filename,
@@ -344,7 +269,7 @@ class DocumentController extends Controller
         DocumentFileService $files,
         ActivityLogger $activityLogger
     ) {
-        [$storagePath, $filename, $versionNumber] = $this->fileForUser($document, request()->user());
+        [$storagePath, $filename, $versionNumber] = $this->fileForUser($document);
         $response = $files->previewFile($storagePath, $filename);
         $activityLogger->log(
             'preview_document_file',
@@ -358,15 +283,8 @@ class DocumentController extends Controller
     /**
      * @return array{string, string, int}
      */
-    private function fileForUser(Document $document, \App\Models\User $user): array
+    private function fileForUser(Document $document): array
     {
-        if ($user->role === UserRole::Lector) {
-            $version = $document->latestApprovedVersion();
-            abort_unless($version, 404);
-
-            return [$version->storage_path, $version->original_filename, $version->version_number];
-        }
-
         return [$document->storage_path, $document->original_filename, $document->current_version];
     }
 
@@ -426,7 +344,7 @@ class DocumentController extends Controller
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function buildSearchIndex(User $user): array
+    private function buildSearchIndex(): array
     {
         $folders = Folder::query()
             ->select(['id', 'name', 'parent_id'])
@@ -486,45 +404,18 @@ class DocumentController extends Controller
             ];
         }
 
-        $isReader = $user->role === UserRole::Lector;
         $documentQuery = Document::query()
             ->where(fn (Builder $query) => $query->whereNull('folder_id')->orWhereHas('folder'));
 
-        if ($isReader) {
-            $documentQuery
-                ->select(['id', 'folder_id', 'title'])
-                ->whereHas('versions', fn (Builder $query) => $query
-                    ->where('review_status', DocumentReviewStatus::Aprobado->value))
-                ->addSelect([
-                    'approved_version_number' => DocumentVersion::query()
-                        ->select('version_number')
-                        ->whereColumn('document_id', 'documents.id')
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->orderByDesc('version_number')
-                        ->limit(1),
-                    'approved_original_filename' => DocumentVersion::query()
-                        ->select('original_filename')
-                        ->whereColumn('document_id', 'documents.id')
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->orderByDesc('version_number')
-                        ->limit(1),
-                    'approved_size_bytes' => DocumentVersion::query()
-                        ->select('size_bytes')
-                        ->whereColumn('document_id', 'documents.id')
-                        ->where('review_status', DocumentReviewStatus::Aprobado->value)
-                        ->orderByDesc('version_number')
-                        ->limit(1),
-                ]);
-        } else {
-            $documentQuery->select([
-                'id',
-                'folder_id',
-                'title',
-                'original_filename',
-                'size_bytes',
-                'current_version',
-            ]);
-        }
+        $documentQuery->select([
+            'id',
+            'folder_id',
+            'title',
+            'original_filename',
+            'size_bytes',
+            'current_version',
+        ]);
+        $this->addCurrentReviewMetadata($documentQuery);
 
         foreach ($documentQuery->orderBy('title')->get() as $document) {
             $folderId = $document->folder_id === null ? null : (int) $document->folder_id;
@@ -532,27 +423,42 @@ class DocumentController extends Controller
                 continue;
             }
 
-            $filename = $isReader ? $document->approved_original_filename : $document->original_filename;
-            $sizeBytes = (int) ($isReader ? $document->approved_size_bytes : $document->size_bytes);
-            $version = (int) ($isReader ? $document->approved_version_number : $document->current_version);
             $documentId = (int) $document->id;
 
             $index[] = [
                 'id' => $documentId,
                 'type' => 'document',
                 'title' => $document->title,
-                'original_filename' => $filename,
+                'original_filename' => $document->original_filename,
                 'folder_path' => $folderId === null ? 'Carpeta raíz' : $folderPaths[$folderId],
-                'current_version' => $version,
-                'size_formatted' => $this->readableSize($sizeBytes),
+                'current_version' => (int) $document->current_version,
+                'size_formatted' => $this->readableSize((int) $document->size_bytes),
+                'review_status' => $document->current_review_status,
+                'review_comment' => $document->current_review_comment,
                 'urls' => [
                     'preview' => route('documents.preview', $documentId),
                     'download' => route('documents.download', $documentId),
-                    'history' => $isReader ? null : route('documents.versions.index', $documentId),
+                    'history' => route('documents.versions.index', $documentId),
                 ],
             ];
         }
 
         return $index;
+    }
+
+    private function addCurrentReviewMetadata(Builder|Relation $query): void
+    {
+        $query->addSelect([
+            'current_review_status' => DocumentVersion::query()
+                ->select('review_status')
+                ->whereColumn('document_versions.document_id', 'documents.id')
+                ->whereColumn('document_versions.version_number', 'documents.current_version')
+                ->limit(1),
+            'current_review_comment' => DocumentVersion::query()
+                ->select('review_comment')
+                ->whereColumn('document_versions.document_id', 'documents.id')
+                ->whereColumn('document_versions.version_number', 'documents.current_version')
+                ->limit(1),
+        ]);
     }
 }

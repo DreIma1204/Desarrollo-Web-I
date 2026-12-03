@@ -21,7 +21,7 @@ return new class extends Migration
         });
 
         DB::table('document_versions')->update([
-            'review_status' => DocumentReviewStatus::Aprobado->value,
+            'review_status' => DocumentReviewStatus::Revisada->value,
         ]);
     }
 

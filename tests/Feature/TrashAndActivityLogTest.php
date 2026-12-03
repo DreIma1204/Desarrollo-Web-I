@@ -274,7 +274,7 @@ class TrashAndActivityLogTest extends TestCase
             'size_bytes' => strlen($contents),
             'storage_path' => $storagePath,
             'sha256' => hash('sha256', $contents),
-            'review_status' => 'Aprobado',
+            'review_status' => 'Revisada',
             'created_by' => $creator->id,
         ]);
 

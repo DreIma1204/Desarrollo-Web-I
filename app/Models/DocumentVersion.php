@@ -2,7 +2,6 @@
 
 namespace App\Models;
 
-use App\Enums\DocumentReviewStatus;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -46,11 +45,6 @@ class DocumentVersion extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
-    }
-
-    public function isApproved(): bool
-    {
-        return $this->review_status === DocumentReviewStatus::Aprobado->value;
     }
 
     public function readableSize(): string
